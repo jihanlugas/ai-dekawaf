@@ -16,6 +16,49 @@ import (
 	"time"
 )
 
+func TestUpdateSslSecurityProfile(t *testing.T) {
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/mgmt/tm/ltm/profile/client-ssl/~Common~profile" || r.Header.Get("X-F5-Auth-Token") != "test-token" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if len(body) != 1 || string(body["certKeyChain"]) != `[{"name":"profile","cert":"new.crt","key":"new.key","chain":""}]` {
+			t.Errorf("unexpected body: %s", body["certKeyChain"])
+		}
+		w.WriteHeader(status)
+		if status == http.StatusOK {
+			_, _ = w.Write([]byte(`{"fullPath":"/Common/profile"}`))
+		} else {
+			_, _ = w.Write([]byte(`{"message":"update failed"}`))
+		}
+	}))
+	defer server.Close()
+	t.Setenv("F5_URL", server.URL)
+	oldToken := Token
+	Token = "test-token"
+	t.Cleanup(func() { Token = oldToken })
+	req := request.F5UpdateSslSecurityProfile{}
+	req.CertKeyChain = append(req.CertKeyChain, struct {
+		Name  string `json:"name"`
+		Cert  string `json:"cert"`
+		Key   string `json:"key"`
+		Chain string `json:"chain"`
+	}{Name: "profile", Cert: "new.crt", Key: "new.key"})
+	repo := NewRepository()
+	data, err := repo.UpdateSslSecurityProfile(context.Background(), "/Common/profile", req)
+	if err != nil || data.FullPath != "/Common/profile" {
+		t.Fatalf("data=%+v err=%v", data, err)
+	}
+	status = http.StatusBadRequest
+	if _, err := repo.UpdateSslSecurityProfile(context.Background(), "/Common/profile", req); err == nil || !strings.Contains(err.Error(), "update failed") {
+		t.Fatalf("expected F5 error, got %v", err)
+	}
+}
+
 func TestVirtualServerOperations(t *testing.T) {
 	const virtualPath = "/mgmt/tm/ltm/virtual"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -252,19 +295,19 @@ func TestUploadResponseHandling(t *testing.T) {
 	t.Setenv("F5_URL", server.URL)
 	repo := NewRepository()
 	file := form.File["file"][0]
-	
+
 	// Test successful upload and Content-Range calculation
 	data, err := repo.Upload(context.Background(), "test.crt", file)
 	if err != nil || data.TemporaryFilePath != "/tmp/test.crt" {
 		t.Fatalf("upload: %+v, %v", data, err)
 	}
-	
+
 	// Verify Content-Range is calculated from actual file size (11 bytes for "certificate")
 	expectedContentRange := "0-10/11"
 	if capturedContentRange != expectedContentRange {
 		t.Errorf("Content-Range mismatch: got %q, expected %q", capturedContentRange, expectedContentRange)
 	}
-	
+
 	status, body = http.StatusBadRequest, `{}`
 	if _, err := repo.Upload(context.Background(), "test.crt", file); err == nil || err.Error() != "upload failed with status code: 400" {
 		t.Fatalf("upload error: %v", err)

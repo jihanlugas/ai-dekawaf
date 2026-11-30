@@ -66,6 +66,15 @@ type F5CreateSslSecurityProfile struct {
 	} `json:"certKeyChain"`
 }
 
+type F5UpdateSslSecurityProfile struct {
+	CertKeyChain []struct {
+		Name  string `json:"name"`
+		Cert  string `json:"cert"`
+		Key   string `json:"key"`
+		Chain string `json:"chain"`
+	} `json:"certKeyChain"`
+}
+
 type F5ActiveSNI struct {
 	ServerName string `json:"serverName"`
 	SniDefault string `json:"sniDefault"`
