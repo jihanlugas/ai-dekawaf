@@ -11,9 +11,11 @@ import (
 	"ai-dekawaf/middleware"
 	"ai-dekawaf/model"
 	"ai-dekawaf/request"
-	"ai-dekawaf/response"
+	"context"
 	"errors"
 	"fmt"
+	"log"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -21,6 +23,7 @@ import (
 type Usecase interface {
 	PageSecurityProfile(c *gin.Context, req request.PageSecurityProfile) (mSecurityProfiles []model.SecurityProfile, count int64, err error)
 	CreateSecurityProfile(c *gin.Context, req request.CreateSecurityProfile) (err error)
+	UpdateSecurityProfileCertificate(c *gin.Context, id string, req request.UpdateSecurityProfileCertificate) error
 	GetSecurityProfile(c *gin.Context, id string) (mSecurityProfile model.SecurityProfile, err error)
 	DeleteSecurityProfile(c *gin.Context, id string) (err error)
 }
@@ -44,20 +47,9 @@ func NewUsecase(repo Repository, auditlogRepo auditlog.Repository, f5Repo f5.Rep
 }
 
 func (u *usecase) PageSecurityProfile(c *gin.Context, req request.PageSecurityProfile) (mSecurityProfiles []model.SecurityProfile, count int64, err error) {
-	// Authorize the user.
-	authorized := u.permissionUsecase.CheckUserPermission(c, req.ProjectID, constant.PrivilegeDekaWaf, false)
-	if !authorized {
-		return nil, 0, fmt.Errorf(constant.ErrForbidden)
-	}
-
-	// Check project availability status.
-	availability, err := u.projectRepo.ProjectAvailabilityStatus(req.ProjectID)
+	err = u.authorizeProject(c, req.ProjectID, false)
 	if err != nil {
-		return nil, 0, fmt.Errorf(constant.ErrCheckProjectAvailability)
-	}
-
-	if !availability {
-		return nil, 0, fmt.Errorf(constant.ErrProjectNotAvailable)
+		return nil, 0, err
 	}
 
 	return u.repo.Page(req)
@@ -69,20 +61,9 @@ func (u *usecase) GetSecurityProfile(c *gin.Context, id string) (mSecurityProfil
 		return mSecurityProfile, err
 	}
 
-	// Authorize the user.
-	authorized := u.permissionUsecase.CheckUserPermission(c, mSecurityProfile.ProjectID, constant.PrivilegeDekaWaf, true)
-	if !authorized {
-		return mSecurityProfile, fmt.Errorf(constant.ErrForbidden)
-	}
-
-	// Check project availability status.
-	availability, err := u.projectRepo.ProjectAvailabilityStatus(mSecurityProfile.ProjectID)
+	err = u.authorizeProject(c, mSecurityProfile.ProjectID, true)
 	if err != nil {
-		return mSecurityProfile, fmt.Errorf(constant.ErrCheckProjectAvailability)
-	}
-
-	if !availability {
-		return mSecurityProfile, fmt.Errorf(constant.ErrProjectNotAvailable)
+		return mSecurityProfile, err
 	}
 
 	return mSecurityProfile, nil
@@ -91,26 +72,30 @@ func (u *usecase) GetSecurityProfile(c *gin.Context, id string) (mSecurityProfil
 func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecurityProfile) (err error) {
 	userID := middleware.GetUserID(c)
 
-	// Authorize the user.
-	authorized := u.permissionUsecase.CheckUserPermission(c, req.ProjectID, constant.PrivilegeDekaWaf, true)
-	if !authorized {
-		return fmt.Errorf(constant.ErrForbidden)
-	}
-
-	// Check project availability status.
-	availability, err := u.projectRepo.ProjectAvailabilityStatus(req.ProjectID)
+	err = u.authorizeProject(c, req.ProjectID, true)
 	if err != nil {
-		return fmt.Errorf(constant.ErrCheckProjectAvailability)
+		return err
 	}
 
-	if !availability {
-		return fmt.Errorf(constant.ErrProjectNotAvailable)
+	err = validateCertificateAndKey(req.CertificateFile, req.KeyFile)
+	if err != nil {
+		return err
 	}
 
 	mProject, err := u.projectRepo.GetByID(req.ProjectID)
 	if err != nil {
 		return err
 	}
+
+	files, err := copyCertificateFiles(request.UpdateSecurityProfileCertificate{
+		CertificateFile: req.CertificateFile,
+		KeyFile:         req.KeyFile,
+		ChainFile:       req.ChainFile,
+	})
+	if err != nil {
+		return err
+	}
+	req.CertificateFile, req.KeyFile, req.ChainFile = files.CertificateFile, files.KeyFile, files.ChainFile
 
 	mLog := model.Auditlog{
 		UserID:         userID,
@@ -135,6 +120,7 @@ func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecuri
 		EnforcementMode: req.EnforcementMode,
 		BotProtection:   req.BotProtection,
 		Status:          model.SecurityProfileStatusPending,
+		CreatedAt:       time.Now(),
 	}
 	err = u.repo.Create(mSecurityProfile)
 	if err != nil {
@@ -142,8 +128,10 @@ func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecuri
 		return err
 	}
 
+	ctx := c.Copy()
+	ctx.Request = c.Request.Clone(context.Background())
 	go func() {
-		mSecurityProfile, err = u.createF5SecurityProfile(c, req, mSecurityProfile)
+		mSecurityProfile, err := u.createF5SecurityProfile(ctx, req, mSecurityProfile)
 		if err != nil {
 			mSecurityProfile.Status = model.SecurityProfileStatusInactive
 			websocket.SendWebsocketMessage(mProject.ID, map[string]string{
@@ -176,259 +164,6 @@ func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecuri
 	return nil
 }
 
-func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecurityProfile, mSecurityProfile model.SecurityProfile) (mNewSecurityProfile model.SecurityProfile, err error) {
-	mNewSecurityProfile = mSecurityProfile
-	resNode, err := helper.LogF5Request("CreateNode", func() (response.F5CreateNode, error) {
-		return u.f5Repo.CreateNode(c, request.F5CreateNode{
-			Name:    req.Node,
-			Address: helper.GetIP(c),
-		})
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-	mNewSecurityProfile.F5NodeFullPath = resNode.FullPath
-
-	resPool, err := helper.LogF5Request("CreatePool", func() (response.F5CreatePool, error) {
-		return u.f5Repo.CreatePool(c, request.F5CreatePool{
-			Name: req.Pool,
-			Members: []struct {
-				Name string `json:"name"`
-			}{
-				{
-					Name: fmt.Sprintf("%s:%s", resNode.FullPath, req.Port),
-				},
-			},
-		})
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-	mNewSecurityProfile.F5PoolFullPath = resPool.FullPath
-
-	crtName := fmt.Sprintf("%s.crt", helper.Slugify(req.Name))
-	resUploadCert, err := helper.LogF5Request("UploadCert", func() (response.F5Upload, error) {
-		return u.f5Repo.Upload(c, crtName, req.CertificateFile)
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-
-	_, err = helper.LogF5Request("InstallCert", func() (response.F5Install, error) {
-		return u.f5Repo.InstallCertOrChain(c, request.F5Install{
-			Command:       "install",
-			Name:          crtName,
-			FromLocalFile: resUploadCert.LocalFilePath,
-		})
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-	mNewSecurityProfile.F5CertificatePath = f5CommonPath(crtName)
-
-	chainName := fmt.Sprintf("%s-chain.crt", helper.Slugify(req.Name))
-	if req.ChainFile != nil {
-		resUploadChain, err := helper.LogF5Request("UploadChain", func() (response.F5Upload, error) {
-			return u.f5Repo.Upload(c, chainName, req.ChainFile)
-		})
-		if err != nil {
-			return mNewSecurityProfile, err
-		}
-		_, err = helper.LogF5Request("InstallChain", func() (response.F5Install, error) {
-			return u.f5Repo.InstallCertOrChain(c, request.F5Install{
-				Command:       "install",
-				Name:          chainName,
-				FromLocalFile: resUploadChain.LocalFilePath,
-			})
-		})
-		if err != nil {
-			return mNewSecurityProfile, err
-		}
-		mNewSecurityProfile.F5ChainPath = f5CommonPath(chainName)
-	}
-
-	keyName := fmt.Sprintf("%s.key", helper.Slugify(req.Name))
-	resUploadKey, err := helper.LogF5Request("UploadKey", func() (response.F5Upload, error) {
-		return u.f5Repo.Upload(c, keyName, req.KeyFile)
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-	_, err = helper.LogF5Request("InstallKey", func() (response.F5Install, error) {
-		return u.f5Repo.InstallKey(c, request.F5Install{
-			Command:       "install",
-			Name:          keyName,
-			FromLocalFile: resUploadKey.LocalFilePath,
-		})
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-	mNewSecurityProfile.F5KeyPath = f5CommonPath(keyName)
-
-	var CertKeyChain []struct {
-		Name  string `json:"name"`
-		Cert  string `json:"cert"`
-		Key   string `json:"key"`
-		Chain string `json:"chain"`
-	}
-	CertKeyChain = append(CertKeyChain, struct {
-		Name  string `json:"name"`
-		Cert  string `json:"cert"`
-		Key   string `json:"key"`
-		Chain string `json:"chain"`
-	}{
-		Name:  helper.Slugify(req.Name),
-		Cert:  crtName,
-		Key:   keyName,
-		Chain: chainName,
-	})
-	if req.ChainFile == nil {
-		CertKeyChain[0].Chain = ""
-	}
-	resCreateSslSecurityProfile, err := helper.LogF5Request("CreateSslSecurityProfile", func() (response.F5CreateSslSecurityProfile, error) {
-		return u.f5Repo.CreateSslSecurityProfile(c, request.F5CreateSslSecurityProfile{
-			Name:         fmt.Sprintf("%s-client-ssl", helper.Slugify(req.Name)),
-			DefaultsFrom: "clientssl",
-			CertKeyChain: CertKeyChain,
-		})
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-	mNewSecurityProfile.F5ClientSSLFullPath = resCreateSslSecurityProfile.FullPath
-
-	_, err = helper.LogF5Request("ActiveSNI", func() (response.F5ActiveSNI, error) {
-		return u.f5Repo.ActiveSNI(c, resCreateSslSecurityProfile.FullPath, request.F5ActiveSNI{
-			ServerName: req.Domain,
-			SniDefault: "true",
-		})
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-
-	resCreateVS, err := helper.LogF5Request("CreateVS", func() (response.F5VS, error) {
-		return u.f5Repo.CreateVS(c, request.F5CreateVS{
-			Name:        fmt.Sprintf("%s-vs", helper.Slugify(req.Name)),
-			Partition:   "Common",
-			Destination: fmt.Sprintf("%s:%s", req.Destination, req.Port),
-			Mask:        "255.255.255.255",
-			IPProtocol:  "tcp",
-			Pool:        resPool.FullPath,
-			Profiles: []request.F5VSProfile{
-				{
-					Name:    "tcp",
-					Context: "all",
-				},
-				{
-					Name:    resCreateSslSecurityProfile.FullPath,
-					Context: "clientside",
-				},
-			},
-		})
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-	mNewSecurityProfile.F5VirtualServerFullPath = resCreateVS.FullPath
-
-	reqF5 := request.F5CreateSecurityPolicy{}
-	switch req.EnforcementMode {
-	case "blocking":
-		reqF5 = request.F5CreateSecurityPolicy{
-			Name:                 fmt.Sprintf("%s-policy", helper.Slugify(req.Name)),
-			EnforcementMode:      "blocking",
-			ApplicationLanguage:  "auto-detect",
-			CaseInsensitive:      false,
-			ProtocolIndependent:  false,
-			Active:               true,
-			PolicyBuilderEnabled: true,
-		}
-	case "transparent":
-		reqF5 = request.F5CreateSecurityPolicy{
-			Name:                 fmt.Sprintf("%s-policy", helper.Slugify(req.Name)),
-			EnforcementMode:      "transparent",
-			ApplicationLanguage:  "auto-detect",
-			CaseInsensitive:      false,
-			ProtocolIndependent:  false,
-			Active:               true,
-			PolicyBuilderEnabled: true,
-		}
-	default:
-		return mNewSecurityProfile, fmt.Errorf("unsupported enforcement mode: %s", req.EnforcementMode)
-	}
-
-	resCreateSecurityPolicy, err := helper.LogF5Request("CreateSecurityPolicy", func() (response.F5CreateSecurityPolicy, error) {
-		return u.f5Repo.CreateSecurityPolicy(c, reqF5)
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-	mNewSecurityProfile.F5PolicyFullPath = resCreateSecurityPolicy.FullPath
-	mNewSecurityProfile.F5PolicyID = resCreateSecurityPolicy.ID
-
-	_, err = helper.LogF5Request("AssignSecurityPolicyToVS", func() (response.F5AssignSecurityPolicyToVS, error) {
-		return u.f5Repo.AssignSecurityPolicyToVS(c, resCreateSecurityPolicy.ID, request.F5AssignSecurityPolicyToVS{
-			VirtualServers: []string{
-				resCreateVS.FullPath,
-			},
-		})
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-
-	for _, serverTecnology := range req.ServerTecnologies {
-		_, err = helper.LogF5Request(fmt.Sprintf("AssignServerTecnologyToSecurityPolicy-%s", serverTecnology), func() (response.F5AssignServerTecnologyToSecurityPolicy, error) {
-			return u.f5Repo.AssignServerTecnologyToSecurityPolicy(c, resCreateSecurityPolicy.ID, request.F5AssignServerTecnologyToSecurityPolicy{
-				ServerTechnologyReference: request.F5Link{
-					Link: serverTecnology,
-				},
-			})
-		})
-		if err != nil {
-			return mNewSecurityProfile, err
-		}
-	}
-
-	_, err = helper.LogF5Request("SetLearningModePolicy", func() (response.F5SetLearningModePolicy, error) {
-		return u.f5Repo.SetLearningModePolicy(c, resCreateSecurityPolicy.ID, request.F5SetLearningModePolicy{
-			LearningMode: "automatic",
-		})
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-
-	if req.BotProtection {
-		reqAttachBotDefense := request.F5AttachBotDefenseandLogProfileToVS{
-			SecurityLogProfiles: []string{
-				"/Common/local-bot-defense",
-			},
-		}
-
-		_, err = helper.LogF5Request("AttachBotDefenseandLogProfileToVS", func() (response.F5AttachBotDefenseandLogProfileToVS, error) {
-			return u.f5Repo.AttachBotDefenseandLogProfileToVS(c, resCreateVS.FullPath, reqAttachBotDefense)
-		})
-		if err != nil {
-			return mNewSecurityProfile, err
-		}
-
-		_, err = helper.LogF5Request("AttachBotDefenseProfileToVS", func() (response.F5VSProfile, error) {
-			return u.f5Repo.AttachBotDefenseToVSProfile(c, resCreateVS.FullPath, request.F5VSProfile{
-				Name:    "/Common/bot-defense",
-				Context: "all",
-			})
-		})
-		if err != nil {
-			return mNewSecurityProfile, err
-		}
-	}
-
-	return mNewSecurityProfile, nil
-}
-
 func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 	userID := middleware.GetUserID(c)
 
@@ -437,20 +172,9 @@ func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 		return err
 	}
 
-	// Authorize the user.
-	authorized := u.permissionUsecase.CheckUserPermission(c, mSecurityProfile.ProjectID, constant.PrivilegeDekaWaf, true)
-	if !authorized {
-		return fmt.Errorf(constant.ErrForbidden)
-	}
-
-	// Check project availability status.
-	availability, err := u.projectRepo.ProjectAvailabilityStatus(mSecurityProfile.ProjectID)
+	err = u.authorizeProject(c, mSecurityProfile.ProjectID, true)
 	if err != nil {
-		return fmt.Errorf(constant.ErrCheckProjectAvailability)
-	}
-
-	if !availability {
-		return fmt.Errorf(constant.ErrProjectNotAvailable)
+		return err
 	}
 
 	mProject, err := u.projectRepo.GetByID(mSecurityProfile.ProjectID)
@@ -479,7 +203,8 @@ func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 		err := u.deleteF5SecurityProfile(c, &mSecurityProfile)
 		if err != nil {
 			mSecurityProfile.Status = model.SecurityProfileStatusInactive
-			if saveErr := u.repo.Save(mSecurityProfile); saveErr != nil {
+			saveErr := u.repo.Save(mSecurityProfile)
+			if saveErr != nil {
 				fmt.Printf("saveSecurityProfile %v\n", saveErr)
 			}
 			websocket.SendWebsocketMessage(mProject.ID, map[string]string{
@@ -494,7 +219,8 @@ func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 			err = u.repo.DeleteByID(mSecurityProfile.ID)
 			if err != nil {
 				mSecurityProfile.Status = model.SecurityProfileStatusInactive
-				if saveErr := u.repo.Save(mSecurityProfile); saveErr != nil {
+				saveErr := u.repo.Save(mSecurityProfile)
+				if saveErr != nil {
 					fmt.Printf("saveSecurityProfile %v\n", saveErr)
 				}
 				websocket.SendWebsocketMessage(mProject.ID, map[string]string{
@@ -522,57 +248,70 @@ func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 	return nil
 }
 
-func f5CommonPath(name string) string {
-	return fmt.Sprintf("/Common/%s", name)
-}
-
-// deleteF5Resource skips empty paths and treats an already-missing resource as deleted.
-func deleteF5Resource(name, path string, del func() error) error {
-	if path == "" {
-		return nil
-	}
-	_, err := helper.LogF5Request(name, func() (interface{}, error) {
-		return nil, del()
-	})
-	if err != nil && !errors.Is(err, f5.ErrNotFound) {
+func (u *usecase) UpdateSecurityProfileCertificate(c *gin.Context, id string, req request.UpdateSecurityProfileCertificate) error {
+	profile, err := u.repo.GetByID(id)
+	if err != nil {
 		return err
 	}
-	return nil
-}
+	if err = u.authorizeProject(c, profile.ProjectID, true); err != nil {
+		return err
+	}
+	if profile.F5ClientSSLFullPath == "" {
+		return fmt.Errorf(constant.ErrMissingF5ClientSSLProfile)
+	}
+	if err = validateCertificateAndKey(req.CertificateFile, req.KeyFile); err != nil {
+		return err
+	}
+	project, err := u.projectRepo.GetByID(profile.ProjectID)
+	if err != nil {
+		return err
+	}
+	req, err = copyCertificateFiles(req)
+	if err != nil {
+		return err
+	}
+	audit := model.Auditlog{
+		UserID: middleware.GetUserID(c), OrganizationID: project.OrganizationID, ProjectID: project.ID,
+		IPAddress: helper.GetIP(c), ServiceType: "Deka Waf", ServiceName: "Security Profile",
+		MethodName: "Update Security Profile Certificate",
+	}
+	profile.Status = model.SecurityProfileStatusPending
+	if err = u.repo.Save(profile); err != nil {
+		return err
+	}
 
-// deleteF5SecurityProfile removes F5 resources in the reverse order of creation.
-// The Virtual Server goes first because it holds the policy assignment.
-// After each resource is deleted, its F5 path is cleared in the database so a
-// failed delete can be retried from where it stopped.
-func (u *usecase) deleteF5SecurityProfile(c *gin.Context, m *model.SecurityProfile) (err error) {
-	steps := []struct {
-		name  string
-		field *string
-		del   func() error
-	}{
-		{"DeleteVS", &m.F5VirtualServerFullPath, func() error { return u.f5Repo.DeleteVS(c, m.F5VirtualServerFullPath) }},
-		{"DeleteSecurityPolicy", &m.F5PolicyID, func() error { return u.f5Repo.DeleteSecurityPolicy(c, m.F5PolicyID) }},
-		{"DeleteSslSecurityProfile", &m.F5ClientSSLFullPath, func() error { return u.f5Repo.DeleteSslSecurityProfile(c, m.F5ClientSSLFullPath) }},
-		{"DeleteKey", &m.F5KeyPath, func() error { return u.f5Repo.DeleteKey(c, m.F5KeyPath) }},
-		{"DeleteChain", &m.F5ChainPath, func() error { return u.f5Repo.DeleteCertOrChain(c, m.F5ChainPath) }},
-		{"DeleteCert", &m.F5CertificatePath, func() error { return u.f5Repo.DeleteCertOrChain(c, m.F5CertificatePath) }},
-		{"DeletePool", &m.F5PoolFullPath, func() error { return u.f5Repo.DeletePool(c, m.F5PoolFullPath) }},
-		{"DeleteNode", &m.F5NodeFullPath, func() error { return u.f5Repo.DeleteNode(c, m.F5NodeFullPath) }},
-	}
-	for _, step := range steps {
-		if *step.field == "" {
-			continue
+	ctx := c.Copy()
+	ctx.Request = c.Request.Clone(context.Background())
+	go func() {
+		oldProfile := profile
+		updated, updateErr := u.updateF5Certificate(ctx, profile, req)
+		if updateErr != nil {
+			updated.Status = model.SecurityProfileStatusInactive
+		} else {
+			updated.Status = model.SecurityProfileStatusActive
 		}
-		if err := deleteF5Resource(step.name, *step.field, step.del); err != nil {
-			return err
+		if saveErr := u.repo.Save(updated); saveErr != nil {
+			updateErr = errors.Join(updateErr, fmt.Errorf(constant.ErrSaveCertificateProfile,
+				updated.F5CertificatePath, updated.F5KeyPath, updated.F5ChainPath, saveErr))
+		} else if updateErr == nil {
+			if cleanupErr := u.deleteCertificateResources(ctx, oldProfile); cleanupErr != nil {
+				log.Printf("cleanup old security profile certificate resources: %v", cleanupErr)
+				go u.auditlogRepo.ErrorToLog(audit, "Update Security Profile Certificate", cleanupErr.Error())
+			}
 		}
-		*step.field = ""
-		if step.name == "DeleteSecurityPolicy" {
-			m.F5PolicyFullPath = ""
+		message := map[string]string{
+			"security_profile_id": profile.ID, "security_profile_name": profile.Name,
+			"action": "update_security_profile_certificate",
 		}
-		if err := u.repo.Save(*m); err != nil {
-			return err
+		if updateErr != nil {
+			message["status"], message["error"] = "failed", updateErr.Error()
+			go u.auditlogRepo.ErrorToLog(audit, "Update Security Profile Certificate", updateErr.Error())
+		} else {
+			message["status"] = "success"
+			go u.auditlogRepo.InfoToLog(audit, "Update Security Profile Certificate", fmt.Sprintf("Security Profile %s certificate updated successfully", profile.Name))
 		}
-	}
+		websocket.SendWebsocketMessage(project.ID, message)
+	}()
+	go u.auditlogRepo.InfoToLog(audit, "Update Security Profile Certificate", fmt.Sprintf("Security Profile %s certificate is being updated", profile.Name))
 	return nil
 }

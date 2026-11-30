@@ -131,12 +131,12 @@ paths:
         in: formData
         name: botProtection
         type: boolean
-      - description: Certificate file
+      - description: PEM certificate file, currently valid
         in: formData
         name: certificateFile
         required: true
         type: file
-      - description: Key file
+      - description: PEM private key matching the certificate
         in: formData
         name: keyFile
         required: true
@@ -163,6 +163,52 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Create security profile
+      tags:
+      - Security Profile
+  /security-profile/{id}/certificate:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Update the certificate asynchronously; omitting chainFile removes
+        the existing chain.
+      parameters:
+      - description: Security profile ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: PEM certificate file, currently valid
+        in: formData
+        name: certificateFile
+        required: true
+        type: file
+      - description: PEM private key matching the certificate
+        in: formData
+        name: keyFile
+        required: true
+        type: file
+      - description: Certificate chain file
+        in: formData
+        name: chainFile
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: Update security profile certificate
       tags:
       - Security Profile
 schemes:

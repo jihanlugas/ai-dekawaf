@@ -32,3 +32,9 @@ type CreateSecurityProfile struct {
 	KeyFile           *multipart.FileHeader `json:"keyFile" form:"keyFile" validate:"required"`
 	ChainFile         *multipart.FileHeader `json:"chainFile" form:"chainFile" validate:""`
 }
+
+type UpdateSecurityProfileCertificate struct {
+	CertificateFile *multipart.FileHeader `json:"certificateFile" form:"certificateFile" validate:"required"`
+	KeyFile         *multipart.FileHeader `json:"keyFile" form:"keyFile" validate:"required"`
+	ChainFile       *multipart.FileHeader `json:"chainFile" form:"chainFile" validate:""`
+}

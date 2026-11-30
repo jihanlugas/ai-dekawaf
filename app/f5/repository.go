@@ -48,6 +48,7 @@ type Repository interface {
 	ListKey(ctx context.Context) (data response.F5ListKey, err error)
 	GetKey(ctx context.Context, fullpath string) (data response.F5Key, err error)
 	CreateSslSecurityProfile(ctx context.Context, req request.F5CreateSslSecurityProfile) (data response.F5CreateSslSecurityProfile, err error)
+	UpdateSslSecurityProfile(ctx context.Context, fullpath string, req request.F5UpdateSslSecurityProfile) (data response.F5CreateSslSecurityProfile, err error)
 	ActiveSNI(ctx context.Context, fullpath string, req request.F5ActiveSNI) (data response.F5ActiveSNI, err error)
 	ListSNI(ctx context.Context) (data response.F5ListSNI, err error)
 	GetSNI(ctx context.Context, fullpath string) (data response.F5SNI, err error)
@@ -587,6 +588,20 @@ func (r *repository) CreateSslSecurityProfile(ctx context.Context, req request.F
 		return data, err
 	}
 
+	return data, nil
+}
+
+func (r *repository) UpdateSslSecurityProfile(ctx context.Context, fullpath string, req request.F5UpdateSslSecurityProfile) (data response.F5CreateSslSecurityProfile, err error) {
+	res, err := httpclient.Patch(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/profile/client-ssl/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
+		"Content-Type":    "application/json",
+		"X-F5-Auth-Token": currentToken(),
+	}, req)
+	if err != nil {
+		return data, err
+	}
+	if err := decodeF5Response(res, "update ssl security profile", &data); err != nil {
+		return data, err
+	}
 	return data, nil
 }
 

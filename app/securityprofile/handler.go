@@ -1,9 +1,11 @@
 package securityprofile
 
 import (
+	"ai-dekawaf/constant"
 	"ai-dekawaf/request"
 	"ai-dekawaf/response"
 	"ai-dekawaf/validator"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -80,8 +82,8 @@ func (h *Handler) Page(c *gin.Context) {
 // @Param serverTechnologies formData []string false "Server technologies" collectionFormat(multi)
 // @Param enforcementMode formData string true "Enforcement mode"
 // @Param botProtection formData bool false "Bot protection"
-// @Param certificateFile formData file true "Certificate file"
-// @Param keyFile formData file true "Key file"
+// @Param certificateFile formData file true "PEM certificate file, currently valid"
+// @Param keyFile formData file true "PEM private key matching the certificate"
 // @Param chainFile formData file false "Certificate chain file"
 // @Success 200 {object} response.Response
 // @Failure 400 {object} response.Response
@@ -111,11 +113,56 @@ func (h *Handler) Create(c *gin.Context) {
 
 	err = h.Usecase.CreateSecurityProfile(c, req)
 	if err != nil {
+		if errors.Is(err, constant.ErrInvalidCertificate) {
+			response.Error(c, http.StatusBadRequest, "Invalid request", err, nil)
+			return
+		}
 		response.Error(c, http.StatusInternalServerError, "Failed to create security profile", err, nil)
 		return
 	}
 
 	response.Success(c, http.StatusOK, "Security profile created", nil)
+}
+
+// UpdateCertificate godoc
+// @Summary Update security profile certificate
+// @Description Update the certificate asynchronously; omitting chainFile removes the existing chain.
+// @Tags Security Profile
+// @Security ApiKeyAuth
+// @Accept multipart/form-data
+// @Produce json
+// @Param id path string true "Security profile ID"
+// @Param certificateFile formData file true "PEM certificate file, currently valid"
+// @Param keyFile formData file true "PEM private key matching the certificate"
+// @Param chainFile formData file false "Certificate chain file"
+// @Success 200 {object} response.Response
+// @Failure 400 {object} response.Response
+// @Failure 500 {object} response.Response
+// @Router /security-profile/{id}/certificate [post]
+func (h *Handler) UpdateCertificate(c *gin.Context) {
+	id := c.Param("id")
+	if id == "" {
+		response.Error(c, http.StatusBadRequest, "Missing security profile ID", nil, nil)
+		return
+	}
+	var req request.UpdateSecurityProfileCertificate
+	if err := c.ShouldBind(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request", err, nil)
+		return
+	}
+	if err := validator.Validator.Struct(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid request", err, validator.MapValidationErrors(err))
+		return
+	}
+	if err := h.Usecase.UpdateSecurityProfileCertificate(c, id, req); err != nil {
+		if errors.Is(err, constant.ErrInvalidCertificate) {
+			response.Error(c, http.StatusBadRequest, "Invalid request", err, nil)
+			return
+		}
+		response.Error(c, http.StatusInternalServerError, "Failed to update security profile certificate", err, nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Security profile certificate update is being processed", nil)
 }
 
 // Get godoc

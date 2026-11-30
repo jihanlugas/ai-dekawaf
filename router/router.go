@@ -68,6 +68,7 @@ func SetupRouter() (*gin.Engine, error) {
 	rSecurityProfile.GET("", middleware.AuthorizeJWT(), securityprofileHandler.Page)
 	rSecurityProfile.GET("/:id", middleware.AuthorizeJWT(), securityprofileHandler.Get)
 	rSecurityProfile.POST("", middleware.AuthorizeJWT(), securityprofileHandler.Create)
+	rSecurityProfile.POST("/:id/certificate", middleware.AuthorizeJWT(), securityprofileHandler.UpdateCertificate)
 	rSecurityProfile.POST("/:id/delete", middleware.AuthorizeJWT(), securityprofileHandler.Delete)
 
 	return r, nil

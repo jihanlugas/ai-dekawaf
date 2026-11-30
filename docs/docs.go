@@ -198,14 +198,14 @@ const docTemplate = `{
                     },
                     {
                         "type": "file",
-                        "description": "Certificate file",
+                        "description": "PEM certificate file, currently valid",
                         "name": "certificateFile",
                         "in": "formData",
                         "required": true
                     },
                     {
                         "type": "file",
-                        "description": "Key file",
+                        "description": "PEM private key matching the certificate",
                         "name": "keyFile",
                         "in": "formData",
                         "required": true
@@ -236,6 +236,27 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.Response"
                         }
                     }
+                }
+            }
+        },
+        "/security-profile/{id}/certificate": {
+            "post": {
+                "security": [{"ApiKeyAuth": []}],
+                "description": "Update the certificate asynchronously; omitting chainFile removes the existing chain.",
+                "consumes": ["multipart/form-data"],
+                "produces": ["application/json"],
+                "tags": ["Security Profile"],
+                "summary": "Update security profile certificate",
+                "parameters": [
+                    {"type": "string", "description": "Security profile ID", "name": "id", "in": "path", "required": true},
+                    {"type": "file", "description": "PEM certificate file, currently valid", "name": "certificateFile", "in": "formData", "required": true},
+                    {"type": "file", "description": "PEM private key matching the certificate", "name": "keyFile", "in": "formData", "required": true},
+                    {"type": "file", "description": "Certificate chain file", "name": "chainFile", "in": "formData"}
+                ],
+                "responses": {
+                    "200": {"description": "OK", "schema": {"$ref": "#/definitions/response.Response"}},
+                    "400": {"description": "Bad Request", "schema": {"$ref": "#/definitions/response.Response"}},
+                    "500": {"description": "Internal Server Error", "schema": {"$ref": "#/definitions/response.Response"}}
                 }
             }
         }
