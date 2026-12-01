@@ -105,9 +105,16 @@ func updateToken(token string) {
 const (
 	headerContentType      = "Content-Type"
 	headerContentRange     = "Content-Range"
-	headerF5AuthToken      = "X-F5-Auth-Token"
+	headerF5AuthToken      = "X-F5-Auth-Token" // #nosec G101 -- HTTP header name, not a credential
 	contentTypeJSON        = "application/json"
 	contentTypeOctetStream = "application/octet-stream"
+)
+
+// F5 REST paths used by several methods.
+const (
+	pathASMPolicy        = "/mgmt/tm/asm/policies/%s"
+	pathLTMVirtual       = "/mgmt/tm/ltm/virtual/%s"
+	pathClientSSLProfile = "/mgmt/tm/ltm/profile/client-ssl/%s"
 )
 
 // f5URL returns F5_URL followed by the formatted REST path.
@@ -294,7 +301,7 @@ func (r *repository) ListServerTecnologyInPolicy(ctx context.Context, policyID s
 }
 
 func (r *repository) AssignSecurityPolicyToVS(ctx context.Context, policyID string, req request.F5AssignSecurityPolicyToVS) (data response.F5AssignSecurityPolicyToVS, err error) {
-	res, err := httpclient.Patch(ctx, f5URL("/mgmt/tm/asm/policies/%s", url.PathEscape(policyID)), jsonHeaders(), req)
+	res, err := httpclient.Patch(ctx, f5URL(pathASMPolicy, url.PathEscape(policyID)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -338,7 +345,7 @@ func (r *repository) GetLearningModePolicy(ctx context.Context, policyID string)
 }
 
 func (r *repository) GetSecurityPolicy(ctx context.Context, policyID string) (data response.F5GetSecurityPolicy, err error) {
-	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/asm/policies/%s", url.PathEscape(policyID)), jsonHeaders())
+	res, err := httpclient.Get(ctx, f5URL(pathASMPolicy, url.PathEscape(policyID)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -393,7 +400,7 @@ func (r *repository) GetLogProfile(ctx context.Context, fullpath string) (data r
 }
 
 func (r *repository) AttachBotDefenseandLogProfileToVS(ctx context.Context, fullpath string, req request.F5AttachBotDefenseandLogProfileToVS) (data response.F5AttachBotDefenseandLogProfileToVS, err error) {
-	res, err := httpclient.Patch(ctx, f5URL("/mgmt/tm/ltm/virtual/%s", helper.FormatF5Path(fullpath)), jsonHeaders(), req)
+	res, err := httpclient.Patch(ctx, f5URL(pathLTMVirtual, helper.FormatF5Path(fullpath)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -536,7 +543,7 @@ func (r *repository) CreateSslSecurityProfile(ctx context.Context, req request.F
 }
 
 func (r *repository) UpdateSslSecurityProfile(ctx context.Context, fullpath string, req request.F5UpdateSslSecurityProfile) (data response.F5CreateSslSecurityProfile, err error) {
-	res, err := httpclient.Patch(ctx, f5URL("/mgmt/tm/ltm/profile/client-ssl/%s", helper.FormatF5Path(fullpath)), jsonHeaders(), req)
+	res, err := httpclient.Patch(ctx, f5URL(pathClientSSLProfile, helper.FormatF5Path(fullpath)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -547,7 +554,7 @@ func (r *repository) UpdateSslSecurityProfile(ctx context.Context, fullpath stri
 }
 
 func (r *repository) ActiveSNI(ctx context.Context, fullpath string, req request.F5ActiveSNI) (data response.F5ActiveSNI, err error) {
-	res, err := httpclient.Patch(ctx, f5URL("/mgmt/tm/ltm/profile/client-ssl/%s", helper.FormatF5Path(fullpath)), jsonHeaders(), req)
+	res, err := httpclient.Patch(ctx, f5URL(pathClientSSLProfile, helper.FormatF5Path(fullpath)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -573,7 +580,7 @@ func (r *repository) ListSNI(ctx context.Context) (data response.F5ListSNI, err 
 }
 
 func (r *repository) GetSNI(ctx context.Context, fullpath string) (data response.F5SNI, err error) {
-	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/ltm/profile/client-ssl/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
+	res, err := httpclient.Get(ctx, f5URL(pathClientSSLProfile, helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -608,7 +615,7 @@ func (r *repository) ListVS(ctx context.Context) (data response.F5ListVS, err er
 }
 
 func (r *repository) GetVS(ctx context.Context, fullpath string) (data response.F5VS, err error) {
-	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/ltm/virtual/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
+	res, err := httpclient.Get(ctx, f5URL(pathLTMVirtual, helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -694,7 +701,7 @@ func (r *repository) AttachBotDefenseToVSProfile(ctx context.Context, fullpath s
 }
 
 func (r *repository) DeleteVS(ctx context.Context, fullpath string) (err error) {
-	res, err := httpclient.Delete(ctx, f5URL("/mgmt/tm/ltm/virtual/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
+	res, err := httpclient.Delete(ctx, f5URL(pathLTMVirtual, helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return err
 	}
@@ -705,7 +712,7 @@ func (r *repository) DeleteVS(ctx context.Context, fullpath string) (err error) 
 }
 
 func (r *repository) DeleteSecurityPolicy(ctx context.Context, policyID string) (err error) {
-	res, err := httpclient.Delete(ctx, f5URL("/mgmt/tm/asm/policies/%s", url.PathEscape(policyID)), jsonHeaders())
+	res, err := httpclient.Delete(ctx, f5URL(pathASMPolicy, url.PathEscape(policyID)), jsonHeaders())
 	if err != nil {
 		return err
 	}
@@ -716,7 +723,7 @@ func (r *repository) DeleteSecurityPolicy(ctx context.Context, policyID string) 
 }
 
 func (r *repository) DeleteSslSecurityProfile(ctx context.Context, fullpath string) (err error) {
-	res, err := httpclient.Delete(ctx, f5URL("/mgmt/tm/ltm/profile/client-ssl/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
+	res, err := httpclient.Delete(ctx, f5URL(pathClientSSLProfile, helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return err
 	}
