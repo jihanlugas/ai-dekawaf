@@ -1,11 +1,11 @@
 package wsredis
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"sync"
-
-	// "time"
+	"time"
 
 	"github.com/gomodule/redigo/redis"
 	"github.com/gorilla/websocket"
@@ -113,6 +113,50 @@ func (r *Subscriber) Run() error {
 		default:
 			log.Println("Unknown redis receive during subscription")
 		}
+	}
+}
+
+const (
+	runRetryMinBackoff = time.Second
+	runRetryMaxBackoff = 30 * time.Second
+)
+
+// Overridden in tests.
+var (
+	runRetrySince = time.Since
+	runRetryWait  = func(ctx context.Context, d time.Duration) error {
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return nil
+		}
+	}
+)
+
+// RunWithRetry keeps Run going while Redis is unavailable, waiting with
+// exponential backoff (1s doubling up to 30s) between attempts. The backoff
+// resets after a run that stayed up longer than the maximum backoff. It
+// returns when Run returns nil or ctx is cancelled between attempts.
+func (r *Subscriber) RunWithRetry(ctx context.Context) {
+	backoff := runRetryMinBackoff
+	for {
+		started := time.Now()
+		err := r.Run()
+		if err == nil {
+			return
+		}
+		if runRetrySince(started) > runRetryMaxBackoff {
+			backoff = runRetryMinBackoff
+		}
+		log.Printf("redis subscriber on channel %q stopped: %v; retrying in %s", r.channel, err, backoff)
+		err = runRetryWait(ctx, backoff)
+		if err != nil {
+			return
+		}
+		backoff = min(backoff*2, runRetryMaxBackoff)
 	}
 }
 
