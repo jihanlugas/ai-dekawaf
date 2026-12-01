@@ -128,36 +128,7 @@ func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecuri
 		return err
 	}
 
-	ctx := c.Copy()
-	ctx.Request = c.Request.Clone(context.Background())
-	go func() {
-		mSecurityProfile, err := u.createF5SecurityProfile(ctx, req, mSecurityProfile)
-		if err != nil {
-			mSecurityProfile.Status = model.SecurityProfileStatusInactive
-			websocket.SendWebsocketMessage(mProject.ID, map[string]string{
-				"security_profile_id":   mSecurityProfile.ID,
-				"security_profile_name": mSecurityProfile.Name,
-				"action":                "create_security_profile",
-				"status":                "failed",
-				"error":                 err.Error(),
-			})
-			go u.auditlogRepo.ErrorToLog(mLog, "Error Create Security Profile", err.Error())
-		} else {
-			mSecurityProfile.Status = model.SecurityProfileStatusActive
-			websocket.SendWebsocketMessage(mProject.ID, map[string]string{
-				"security_profile_id":   mSecurityProfile.ID,
-				"security_profile_name": mSecurityProfile.Name,
-				"action":                "create_security_profile",
-				"status":                "success",
-			})
-			go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodCreateSecurityProfile, fmt.Sprintf("Security Profile %s created successfully", mSecurityProfile.Name))
-		}
-
-		err = u.repo.Save(mSecurityProfile)
-		if err != nil {
-			fmt.Printf("saveSecurityProfile %v\n", err)
-		}
-	}()
+	go u.finishCreateSecurityProfile(detachedContext(c), req, mSecurityProfile, mProject, mLog)
 
 	go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodCreateSecurityProfile, fmt.Sprintf("Security Profile %s is being processed", mSecurityProfile.Name))
 
@@ -199,49 +170,7 @@ func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 		return err
 	}
 
-	go func() {
-		err := u.deleteF5SecurityProfile(c, &mSecurityProfile)
-		if err != nil {
-			mSecurityProfile.Status = model.SecurityProfileStatusInactive
-			saveErr := u.repo.Save(mSecurityProfile)
-			if saveErr != nil {
-				fmt.Printf("saveSecurityProfile %v\n", saveErr)
-			}
-			websocket.SendWebsocketMessage(mProject.ID, map[string]string{
-				"security_profile_id":   mSecurityProfile.ID,
-				"security_profile_name": mSecurityProfile.Name,
-				"action":                "delete_security_profile",
-				"status":                "failed",
-				"error":                 err.Error(),
-			})
-			go u.auditlogRepo.ErrorToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Failed to delete Security Profile resources %s: %s", mSecurityProfile.Name, err.Error()))
-		} else {
-			err = u.repo.DeleteByID(mSecurityProfile.ID)
-			if err != nil {
-				mSecurityProfile.Status = model.SecurityProfileStatusInactive
-				saveErr := u.repo.Save(mSecurityProfile)
-				if saveErr != nil {
-					fmt.Printf("saveSecurityProfile %v\n", saveErr)
-				}
-				websocket.SendWebsocketMessage(mProject.ID, map[string]string{
-					"security_profile_id":   mSecurityProfile.ID,
-					"security_profile_name": mSecurityProfile.Name,
-					"action":                "delete_security_profile",
-					"status":                "failed",
-					"error":                 fmt.Sprintf("Failed to delete from database: %s", err.Error()),
-				})
-				go u.auditlogRepo.ErrorToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Failed to delete Security Profile from database %s: %s", mSecurityProfile.Name, err.Error()))
-			} else {
-				websocket.SendWebsocketMessage(mProject.ID, map[string]string{
-					"security_profile_id":   mSecurityProfile.ID,
-					"security_profile_name": mSecurityProfile.Name,
-					"action":                "delete_security_profile",
-					"status":                "success",
-				})
-				go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Security Profile %s deleted successfully", mSecurityProfile.Name))
-			}
-		}
-	}()
+	go u.finishDeleteSecurityProfile(c, mSecurityProfile, mProject, mLog)
 
 	go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Security Profile %s is being deleted", mSecurityProfile.Name))
 
@@ -280,38 +209,125 @@ func (u *usecase) UpdateSecurityProfileCertificate(c *gin.Context, id string, re
 		return err
 	}
 
-	ctx := c.Copy()
-	ctx.Request = c.Request.Clone(context.Background())
-	go func() {
-		oldProfile := profile
-		updated, updateErr := u.updateF5Certificate(ctx, profile, req)
-		if updateErr != nil {
-			updated.Status = model.SecurityProfileStatusInactive
-		} else {
-			updated.Status = model.SecurityProfileStatusActive
-		}
-		if saveErr := u.repo.Save(updated); saveErr != nil {
-			updateErr = errors.Join(updateErr, fmt.Errorf(constant.ErrSaveCertificateProfile,
-				updated.F5CertificatePath, updated.F5KeyPath, updated.F5ChainPath, saveErr))
-		} else if updateErr == nil {
-			if cleanupErr := u.deleteCertificateResources(ctx, oldProfile); cleanupErr != nil {
-				log.Printf("cleanup old security profile certificate resources: %v", cleanupErr)
-				go u.auditlogRepo.ErrorToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, cleanupErr.Error())
-			}
-		}
-		message := map[string]string{
-			"security_profile_id": profile.ID, "security_profile_name": profile.Name,
-			"action": "update_security_profile_certificate",
-		}
-		if updateErr != nil {
-			message["status"], message["error"] = "failed", updateErr.Error()
-			go u.auditlogRepo.ErrorToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, updateErr.Error())
-		} else {
-			message["status"] = "success"
-			go u.auditlogRepo.InfoToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, fmt.Sprintf("Security Profile %s certificate updated successfully", profile.Name))
-		}
-		websocket.SendWebsocketMessage(project.ID, message)
-	}()
+	go u.finishUpdateSecurityProfileCertificate(detachedContext(c), profile, req, project, audit)
 	go u.auditlogRepo.InfoToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, fmt.Sprintf("Security Profile %s certificate is being updated", profile.Name))
 	return nil
+}
+
+// detachedContext returns a copy of c that stays valid after the handler returns:
+// gin reuses c, and c.Request is cancelled when the request ends.
+func detachedContext(c *gin.Context) *gin.Context {
+	ctx := c.Copy()
+	ctx.Request = c.Request.Clone(context.Background())
+	return ctx
+}
+
+// finishCreateSecurityProfile creates the F5 resources for a new profile and
+// records the outcome. It runs asynchronously after CreateSecurityProfile returns.
+func (u *usecase) finishCreateSecurityProfile(ctx *gin.Context, req request.CreateSecurityProfile, mSecurityProfile model.SecurityProfile, mProject model.Project, mLog model.Auditlog) {
+	mSecurityProfile, err := u.createF5SecurityProfile(ctx, req, mSecurityProfile)
+	if err != nil {
+		mSecurityProfile.Status = model.SecurityProfileStatusInactive
+		websocket.SendWebsocketMessage(mProject.ID, map[string]string{
+			"security_profile_id":   mSecurityProfile.ID,
+			"security_profile_name": mSecurityProfile.Name,
+			"action":                "create_security_profile",
+			"status":                "failed",
+			"error":                 err.Error(),
+		})
+		go u.auditlogRepo.ErrorToLog(mLog, "Error Create Security Profile", err.Error())
+	} else {
+		mSecurityProfile.Status = model.SecurityProfileStatusActive
+		websocket.SendWebsocketMessage(mProject.ID, map[string]string{
+			"security_profile_id":   mSecurityProfile.ID,
+			"security_profile_name": mSecurityProfile.Name,
+			"action":                "create_security_profile",
+			"status":                "success",
+		})
+		go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodCreateSecurityProfile, fmt.Sprintf("Security Profile %s created successfully", mSecurityProfile.Name))
+	}
+
+	err = u.repo.Save(mSecurityProfile)
+	if err != nil {
+		fmt.Printf("saveSecurityProfile %v\n", err)
+	}
+}
+
+// finishDeleteSecurityProfile removes the F5 resources and the database row of a
+// profile and records the outcome. It runs asynchronously after DeleteSecurityProfile returns.
+func (u *usecase) finishDeleteSecurityProfile(ctx *gin.Context, mSecurityProfile model.SecurityProfile, mProject model.Project, mLog model.Auditlog) {
+	err := u.deleteF5SecurityProfile(ctx, &mSecurityProfile)
+	if err != nil {
+		mSecurityProfile.Status = model.SecurityProfileStatusInactive
+		saveErr := u.repo.Save(mSecurityProfile)
+		if saveErr != nil {
+			fmt.Printf("saveSecurityProfile %v\n", saveErr)
+		}
+		websocket.SendWebsocketMessage(mProject.ID, map[string]string{
+			"security_profile_id":   mSecurityProfile.ID,
+			"security_profile_name": mSecurityProfile.Name,
+			"action":                "delete_security_profile",
+			"status":                "failed",
+			"error":                 err.Error(),
+		})
+		go u.auditlogRepo.ErrorToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Failed to delete Security Profile resources %s: %s", mSecurityProfile.Name, err.Error()))
+	} else {
+		err = u.repo.DeleteByID(mSecurityProfile.ID)
+		if err != nil {
+			mSecurityProfile.Status = model.SecurityProfileStatusInactive
+			saveErr := u.repo.Save(mSecurityProfile)
+			if saveErr != nil {
+				fmt.Printf("saveSecurityProfile %v\n", saveErr)
+			}
+			websocket.SendWebsocketMessage(mProject.ID, map[string]string{
+				"security_profile_id":   mSecurityProfile.ID,
+				"security_profile_name": mSecurityProfile.Name,
+				"action":                "delete_security_profile",
+				"status":                "failed",
+				"error":                 fmt.Sprintf("Failed to delete from database: %s", err.Error()),
+			})
+			go u.auditlogRepo.ErrorToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Failed to delete Security Profile from database %s: %s", mSecurityProfile.Name, err.Error()))
+		} else {
+			websocket.SendWebsocketMessage(mProject.ID, map[string]string{
+				"security_profile_id":   mSecurityProfile.ID,
+				"security_profile_name": mSecurityProfile.Name,
+				"action":                "delete_security_profile",
+				"status":                "success",
+			})
+			go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Security Profile %s deleted successfully", mSecurityProfile.Name))
+		}
+	}
+}
+
+// finishUpdateSecurityProfileCertificate replaces the certificate on F5 and records
+// the outcome. It runs asynchronously after UpdateSecurityProfileCertificate returns.
+func (u *usecase) finishUpdateSecurityProfileCertificate(ctx *gin.Context, profile model.SecurityProfile, req request.UpdateSecurityProfileCertificate, project model.Project, audit model.Auditlog) {
+	oldProfile := profile
+	updated, updateErr := u.updateF5Certificate(ctx, profile, req)
+	if updateErr != nil {
+		updated.Status = model.SecurityProfileStatusInactive
+	} else {
+		updated.Status = model.SecurityProfileStatusActive
+	}
+	if saveErr := u.repo.Save(updated); saveErr != nil {
+		updateErr = errors.Join(updateErr, fmt.Errorf(constant.ErrSaveCertificateProfile,
+			updated.F5CertificatePath, updated.F5KeyPath, updated.F5ChainPath, saveErr))
+	} else if updateErr == nil {
+		if cleanupErr := u.deleteCertificateResources(ctx, oldProfile); cleanupErr != nil {
+			log.Printf("cleanup old security profile certificate resources: %v", cleanupErr)
+			go u.auditlogRepo.ErrorToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, cleanupErr.Error())
+		}
+	}
+	message := map[string]string{
+		"security_profile_id": profile.ID, "security_profile_name": profile.Name,
+		"action": "update_security_profile_certificate",
+	}
+	if updateErr != nil {
+		message["status"], message["error"] = "failed", updateErr.Error()
+		go u.auditlogRepo.ErrorToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, updateErr.Error())
+	} else {
+		message["status"] = "success"
+		go u.auditlogRepo.InfoToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, fmt.Sprintf("Security Profile %s certificate updated successfully", profile.Name))
+	}
+	websocket.SendWebsocketMessage(project.ID, message)
 }
