@@ -130,13 +130,9 @@ func (u *usecase) updateF5Certificate(c *gin.Context, profile model.SecurityProf
 	}
 	installed.F5KeyPath = f5CommonPath(keyName)
 
-	update := request.F5UpdateSslSecurityProfile{}
-	update.CertKeyChain = append(update.CertKeyChain, struct {
-		Name  string `json:"name"`
-		Cert  string `json:"cert"`
-		Key   string `json:"key"`
-		Chain string `json:"chain"`
-	}{Name: helper.Slugify(profile.Name), Cert: certName, Key: keyName, Chain: chainName})
+	update := request.F5UpdateSslSecurityProfile{CertKeyChain: []request.F5CertKeyChain{
+		{Name: helper.Slugify(profile.Name), Cert: certName, Key: keyName, Chain: chainName},
+	}}
 	_, err = helper.LogF5Request("UpdateSslSecurityProfile", func() (response.F5CreateSslSecurityProfile, error) {
 		return u.f5Repo.UpdateSslSecurityProfile(c, profile.F5ClientSSLFullPath, update)
 	})
@@ -301,23 +297,12 @@ func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecu
 	}
 	mNewSecurityProfile.F5KeyPath = f5CommonPath(keyName)
 
-	var CertKeyChain []struct {
-		Name  string `json:"name"`
-		Cert  string `json:"cert"`
-		Key   string `json:"key"`
-		Chain string `json:"chain"`
-	}
-	CertKeyChain = append(CertKeyChain, struct {
-		Name  string `json:"name"`
-		Cert  string `json:"cert"`
-		Key   string `json:"key"`
-		Chain string `json:"chain"`
-	}{
+	CertKeyChain := []request.F5CertKeyChain{{
 		Name:  helper.Slugify(req.Name),
 		Cert:  crtName,
 		Key:   keyName,
 		Chain: chainName,
-	})
+	}}
 	if req.ChainFile == nil {
 		CertKeyChain[0].Chain = ""
 	}

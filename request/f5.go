@@ -55,24 +55,22 @@ type F5Install struct {
 	FromLocalFile string `json:"from-local-file"`
 }
 
+// F5CertKeyChain is one certificate, key and optional chain of a client SSL profile.
+type F5CertKeyChain struct {
+	Name  string `json:"name"`
+	Cert  string `json:"cert"`
+	Key   string `json:"key"`
+	Chain string `json:"chain"`
+}
+
 type F5CreateSslSecurityProfile struct {
-	Name         string `json:"name"`
-	DefaultsFrom string `json:"defaultsFrom"`
-	CertKeyChain []struct {
-		Name  string `json:"name"`
-		Cert  string `json:"cert"`
-		Key   string `json:"key"`
-		Chain string `json:"chain"`
-	} `json:"certKeyChain"`
+	Name         string           `json:"name"`
+	DefaultsFrom string           `json:"defaultsFrom"`
+	CertKeyChain []F5CertKeyChain `json:"certKeyChain"`
 }
 
 type F5UpdateSslSecurityProfile struct {
-	CertKeyChain []struct {
-		Name  string `json:"name"`
-		Cert  string `json:"cert"`
-		Key   string `json:"key"`
-		Chain string `json:"chain"`
-	} `json:"certKeyChain"`
+	CertKeyChain []F5CertKeyChain `json:"certKeyChain"`
 }
 
 type F5ActiveSNI struct {

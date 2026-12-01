@@ -41,13 +41,9 @@ func TestUpdateSslSecurityProfile(t *testing.T) {
 	oldToken := Token
 	Token = "test-token"
 	t.Cleanup(func() { Token = oldToken })
-	req := request.F5UpdateSslSecurityProfile{}
-	req.CertKeyChain = append(req.CertKeyChain, struct {
-		Name  string `json:"name"`
-		Cert  string `json:"cert"`
-		Key   string `json:"key"`
-		Chain string `json:"chain"`
-	}{Name: "profile", Cert: "new.crt", Key: "new.key"})
+	req := request.F5UpdateSslSecurityProfile{CertKeyChain: []request.F5CertKeyChain{
+		{Name: "profile", Cert: "new.crt", Key: "new.key"},
+	}}
 	repo := NewRepository()
 	data, err := repo.UpdateSslSecurityProfile(context.Background(), "/Common/profile", req)
 	if err != nil || data.FullPath != "/Common/profile" {
