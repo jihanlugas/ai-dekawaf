@@ -165,7 +165,10 @@ func (h *WebsocketHandler) WsHandler(c *gin.Context) {
 
 	h.wsSub.Unregister(&registeredData)
 
-	socket.WriteMessage(websocket.CloseMessage, []byte{})
+	err = socket.WriteMessage(websocket.CloseMessage, []byte{})
+	if err != nil {
+		log.Println("Failed to send websocket close message:", err)
+	}
 }
 
 func (h *WebsocketHandler) WsHandlerAdmin(c *gin.Context) {
@@ -215,7 +218,10 @@ func (h *WebsocketHandler) WsHandlerAdmin(c *gin.Context) {
 
 	h.wsAdminSub.Unregister(&registeredData)
 
-	socket.WriteMessage(websocket.CloseMessage, []byte{})
+	err = socket.WriteMessage(websocket.CloseMessage, []byte{})
+	if err != nil {
+		log.Println("Failed to send websocket close message:", err)
+	}
 }
 
 func SendWebsocketMessage(projectID string, data interface{}) {
