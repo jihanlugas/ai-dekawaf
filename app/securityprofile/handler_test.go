@@ -203,7 +203,9 @@ type pageUsecase struct {
 	err error
 }
 
-func (u pageUsecase) PageSecurityProfile(_ *gin.Context, _ request.PageSecurityProfile) ([]model.SecurityProfile, int64, error) {
+func (u pageUsecase) PageSecurityProfile(
+	_ *gin.Context, _ request.PageSecurityProfile,
+) ([]model.SecurityProfile, int64, error) {
 	return nil, 0, u.err
 }
 

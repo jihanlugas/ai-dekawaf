@@ -131,6 +131,8 @@ func TestPageFiltersUseExistingColumns(t *testing.T) {
 			field.SetString("1")
 		case field.Type() == reflect.TypeOf((*bool)(nil)):
 			field.Set(reflect.ValueOf(new(bool)))
+		default:
+			t.Fatalf("unhandled filter field %s of type %s", value.Type().Field(i).Name, field.Type())
 		}
 	}
 
