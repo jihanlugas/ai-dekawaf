@@ -309,10 +309,13 @@ func (u *usecase) finishUpdateSecurityProfileCertificate(ctx *gin.Context, profi
 	} else {
 		updated.Status = model.SecurityProfileStatusActive
 	}
-	if saveErr := u.repo.Save(updated); saveErr != nil {
+	saveErr := u.repo.Save(updated)
+	if saveErr != nil {
 		updateErr = errors.Join(updateErr, fmt.Errorf(constant.ErrSaveCertificateProfile,
 			updated.F5CertificatePath, updated.F5KeyPath, updated.F5ChainPath, saveErr))
-	} else if updateErr == nil {
+	}
+	// A failed save joins into updateErr, so cleanup only runs when both succeeded.
+	if updateErr == nil {
 		if cleanupErr := u.deleteCertificateResources(ctx, oldProfile); cleanupErr != nil {
 			log.Printf("cleanup old security profile certificate resources: %v", cleanupErr)
 			go u.auditlogRepo.ErrorToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, cleanupErr.Error())
