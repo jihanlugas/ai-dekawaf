@@ -102,9 +102,9 @@ func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecuri
 		OrganizationID: mProject.OrganizationID,
 		ProjectID:      mProject.ID,
 		IPAddress:      helper.GetIP(c),
-		ServiceType:    "Deka Waf",
-		ServiceName:    "Security Profile",
-		MethodName:     "Create Security Profile",
+		ServiceType:    constant.AuditServiceTypeDekaWaf,
+		ServiceName:    constant.AuditServiceNameSecurityProfile,
+		MethodName:     constant.AuditMethodCreateSecurityProfile,
 	}
 
 	mSecurityProfile := model.SecurityProfile{
@@ -150,7 +150,7 @@ func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecuri
 				"action":                "create_security_profile",
 				"status":                "success",
 			})
-			go u.auditlogRepo.InfoToLog(mLog, "Create Security Profile", fmt.Sprintf("Security Profile %s created successfully", mSecurityProfile.Name))
+			go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodCreateSecurityProfile, fmt.Sprintf("Security Profile %s created successfully", mSecurityProfile.Name))
 		}
 
 		err = u.repo.Save(mSecurityProfile)
@@ -159,7 +159,7 @@ func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecuri
 		}
 	}()
 
-	go u.auditlogRepo.InfoToLog(mLog, "Create Security Profile", fmt.Sprintf("Security Profile %s is being processed", mSecurityProfile.Name))
+	go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodCreateSecurityProfile, fmt.Sprintf("Security Profile %s is being processed", mSecurityProfile.Name))
 
 	return nil
 }
@@ -187,15 +187,15 @@ func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 		OrganizationID: mProject.OrganizationID,
 		ProjectID:      mProject.ID,
 		IPAddress:      helper.GetIP(c),
-		ServiceType:    "Deka Waf",
-		ServiceName:    "Security Profile",
-		MethodName:     "Delete Security Profile",
+		ServiceType:    constant.AuditServiceTypeDekaWaf,
+		ServiceName:    constant.AuditServiceNameSecurityProfile,
+		MethodName:     constant.AuditMethodDeleteSecurityProfile,
 	}
 
 	mSecurityProfile.Status = model.SecurityProfileStatusPending
 	err = u.repo.Save(mSecurityProfile)
 	if err != nil {
-		go u.auditlogRepo.ErrorToLog(mLog, "Delete Security Profile", fmt.Sprintf("Failed to update Security Profile %s", mSecurityProfile.Name))
+		go u.auditlogRepo.ErrorToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Failed to update Security Profile %s", mSecurityProfile.Name))
 		return err
 	}
 
@@ -214,7 +214,7 @@ func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 				"status":                "failed",
 				"error":                 err.Error(),
 			})
-			go u.auditlogRepo.ErrorToLog(mLog, "Delete Security Profile", fmt.Sprintf("Failed to delete Security Profile resources %s: %s", mSecurityProfile.Name, err.Error()))
+			go u.auditlogRepo.ErrorToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Failed to delete Security Profile resources %s: %s", mSecurityProfile.Name, err.Error()))
 		} else {
 			err = u.repo.DeleteByID(mSecurityProfile.ID)
 			if err != nil {
@@ -230,7 +230,7 @@ func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 					"status":                "failed",
 					"error":                 fmt.Sprintf("Failed to delete from database: %s", err.Error()),
 				})
-				go u.auditlogRepo.ErrorToLog(mLog, "Delete Security Profile", fmt.Sprintf("Failed to delete Security Profile from database %s: %s", mSecurityProfile.Name, err.Error()))
+				go u.auditlogRepo.ErrorToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Failed to delete Security Profile from database %s: %s", mSecurityProfile.Name, err.Error()))
 			} else {
 				websocket.SendWebsocketMessage(mProject.ID, map[string]string{
 					"security_profile_id":   mSecurityProfile.ID,
@@ -238,12 +238,12 @@ func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 					"action":                "delete_security_profile",
 					"status":                "success",
 				})
-				go u.auditlogRepo.InfoToLog(mLog, "Delete Security Profile", fmt.Sprintf("Security Profile %s deleted successfully", mSecurityProfile.Name))
+				go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Security Profile %s deleted successfully", mSecurityProfile.Name))
 			}
 		}
 	}()
 
-	go u.auditlogRepo.InfoToLog(mLog, "Delete Security Profile", fmt.Sprintf("Security Profile %s is being deleted", mSecurityProfile.Name))
+	go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Security Profile %s is being deleted", mSecurityProfile.Name))
 
 	return nil
 }
@@ -272,8 +272,8 @@ func (u *usecase) UpdateSecurityProfileCertificate(c *gin.Context, id string, re
 	}
 	audit := model.Auditlog{
 		UserID: middleware.GetUserID(c), OrganizationID: project.OrganizationID, ProjectID: project.ID,
-		IPAddress: helper.GetIP(c), ServiceType: "Deka Waf", ServiceName: "Security Profile",
-		MethodName: "Update Security Profile Certificate",
+		IPAddress: helper.GetIP(c), ServiceType: constant.AuditServiceTypeDekaWaf, ServiceName: constant.AuditServiceNameSecurityProfile,
+		MethodName: constant.AuditMethodUpdateSecurityProfileCertificate,
 	}
 	profile.Status = model.SecurityProfileStatusPending
 	if err = u.repo.Save(profile); err != nil {
@@ -296,7 +296,7 @@ func (u *usecase) UpdateSecurityProfileCertificate(c *gin.Context, id string, re
 		} else if updateErr == nil {
 			if cleanupErr := u.deleteCertificateResources(ctx, oldProfile); cleanupErr != nil {
 				log.Printf("cleanup old security profile certificate resources: %v", cleanupErr)
-				go u.auditlogRepo.ErrorToLog(audit, "Update Security Profile Certificate", cleanupErr.Error())
+				go u.auditlogRepo.ErrorToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, cleanupErr.Error())
 			}
 		}
 		message := map[string]string{
@@ -305,13 +305,13 @@ func (u *usecase) UpdateSecurityProfileCertificate(c *gin.Context, id string, re
 		}
 		if updateErr != nil {
 			message["status"], message["error"] = "failed", updateErr.Error()
-			go u.auditlogRepo.ErrorToLog(audit, "Update Security Profile Certificate", updateErr.Error())
+			go u.auditlogRepo.ErrorToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, updateErr.Error())
 		} else {
 			message["status"] = "success"
-			go u.auditlogRepo.InfoToLog(audit, "Update Security Profile Certificate", fmt.Sprintf("Security Profile %s certificate updated successfully", profile.Name))
+			go u.auditlogRepo.InfoToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, fmt.Sprintf("Security Profile %s certificate updated successfully", profile.Name))
 		}
 		websocket.SendWebsocketMessage(project.ID, message)
 	}()
-	go u.auditlogRepo.InfoToLog(audit, "Update Security Profile Certificate", fmt.Sprintf("Security Profile %s certificate is being updated", profile.Name))
+	go u.auditlogRepo.InfoToLog(audit, constant.AuditMethodUpdateSecurityProfileCertificate, fmt.Sprintf("Security Profile %s certificate is being updated", profile.Name))
 	return nil
 }

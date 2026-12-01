@@ -102,6 +102,32 @@ func updateToken(token string) {
 	Token = token
 }
 
+const (
+	headerContentType      = "Content-Type"
+	headerContentRange     = "Content-Range"
+	headerF5AuthToken      = "X-F5-Auth-Token" // #nosec G101 -- HTTP header name, not a credential
+	contentTypeJSON        = "application/json"
+	contentTypeOctetStream = "application/octet-stream"
+)
+
+// F5 REST paths used by several methods.
+const (
+	pathASMPolicy        = "/mgmt/tm/asm/policies/%s"
+	pathLTMVirtual       = "/mgmt/tm/ltm/virtual/%s"
+	pathClientSSLProfile = "/mgmt/tm/ltm/profile/client-ssl/%s"
+)
+
+// f5URL returns F5_URL followed by the formatted REST path.
+func f5URL(format string, args ...any) string {
+	return os.Getenv("F5_URL") + fmt.Sprintf(format, args...)
+}
+
+// jsonHeaders returns headers for an authenticated F5 JSON request.
+// The token is read on every call so a refreshed token is always used.
+func jsonHeaders() map[string]string {
+	return map[string]string{headerContentType: contentTypeJSON, headerF5AuthToken: currentToken()}
+}
+
 func (r *repository) Login(ctx context.Context) (err error) {
 	r.loginMu.Lock()
 	defer r.loginMu.Unlock()
@@ -113,8 +139,8 @@ func (r *repository) Login(ctx context.Context) (err error) {
 		LoginProviderName: "tmos",
 	}
 
-	res, err := httpclient.Post(ctx, fmt.Sprintf("%s/mgmt/shared/authn/login", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type": "application/json",
+	res, err := httpclient.Post(ctx, f5URL("/mgmt/shared/authn/login"), map[string]string{
+		headerContentType: contentTypeJSON,
 	}, loginRequest)
 	if err != nil {
 		return err
@@ -183,10 +209,7 @@ func (r *repository) stopTokenRefresh() {
 }
 
 func (r *repository) CreateNode(ctx context.Context, req request.F5CreateNode) (data response.F5CreateNode, err error) {
-	res, err := httpclient.Post(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/node", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Post(ctx, f5URL("/mgmt/tm/ltm/node"), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -199,10 +222,7 @@ func (r *repository) CreateNode(ctx context.Context, req request.F5CreateNode) (
 }
 
 func (r *repository) CreatePool(ctx context.Context, req request.F5CreatePool) (data response.F5CreatePool, err error) {
-	res, err := httpclient.Post(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/pool", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Post(ctx, f5URL("/mgmt/tm/ltm/pool"), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -215,10 +235,7 @@ func (r *repository) CreatePool(ctx context.Context, req request.F5CreatePool) (
 }
 
 func (r *repository) GetMemberPool(ctx context.Context, poolFullPath, memberFullPath string) (data response.F5MemberPool, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/pool/%s/members/%s", os.Getenv("F5_URL"), helper.FormatF5Path(poolFullPath), helper.FormatF5Path(memberFullPath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/ltm/pool/%s/members/%s", helper.FormatF5Path(poolFullPath), helper.FormatF5Path(memberFullPath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -229,10 +246,7 @@ func (r *repository) GetMemberPool(ctx context.Context, poolFullPath, memberFull
 }
 
 func (r *repository) ListMemberPool(ctx context.Context, poolFullPath string) (data response.F5ListMemberPool, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/pool/%s/members", os.Getenv("F5_URL"), helper.FormatF5Path(poolFullPath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/ltm/pool/%s/members", helper.FormatF5Path(poolFullPath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -243,10 +257,7 @@ func (r *repository) ListMemberPool(ctx context.Context, poolFullPath string) (d
 }
 
 func (r *repository) CreateSecurityPolicy(ctx context.Context, req request.F5CreateSecurityPolicy) (data response.F5CreateSecurityPolicy, err error) {
-	res, err := httpclient.Post(ctx, fmt.Sprintf("%s/mgmt/tm/asm/policies", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Post(ctx, f5URL("/mgmt/tm/asm/policies"), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -257,10 +268,7 @@ func (r *repository) CreateSecurityPolicy(ctx context.Context, req request.F5Cre
 }
 
 func (r *repository) ListSecurityPolicy(ctx context.Context) (data response.F5ListSecurityPolicy, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/asm/policies", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/asm/policies"), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -271,10 +279,7 @@ func (r *repository) ListSecurityPolicy(ctx context.Context) (data response.F5Li
 }
 
 func (r *repository) ListServerTecnology(ctx context.Context) (data response.F5ListServerTecnology, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/asm/server-technologies", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/asm/server-technologies"), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -285,10 +290,7 @@ func (r *repository) ListServerTecnology(ctx context.Context) (data response.F5L
 }
 
 func (r *repository) ListServerTecnologyInPolicy(ctx context.Context, policyID string) (data response.F5ListServerTecnologyInPolicy, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/asm/policies/%s/server-technologies", os.Getenv("F5_URL"), url.PathEscape(policyID)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/asm/policies/%s/server-technologies", url.PathEscape(policyID)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -299,10 +301,7 @@ func (r *repository) ListServerTecnologyInPolicy(ctx context.Context, policyID s
 }
 
 func (r *repository) AssignSecurityPolicyToVS(ctx context.Context, policyID string, req request.F5AssignSecurityPolicyToVS) (data response.F5AssignSecurityPolicyToVS, err error) {
-	res, err := httpclient.Patch(ctx, fmt.Sprintf("%s/mgmt/tm/asm/policies/%s", os.Getenv("F5_URL"), url.PathEscape(policyID)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Patch(ctx, f5URL(pathASMPolicy, url.PathEscape(policyID)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -313,10 +312,7 @@ func (r *repository) AssignSecurityPolicyToVS(ctx context.Context, policyID stri
 }
 
 func (r *repository) AssignServerTecnologyToSecurityPolicy(ctx context.Context, policyID string, req request.F5AssignServerTecnologyToSecurityPolicy) (data response.F5AssignServerTecnologyToSecurityPolicy, err error) {
-	res, err := httpclient.Post(ctx, fmt.Sprintf("%s/mgmt/tm/asm/policies/%s/server-technologies", os.Getenv("F5_URL"), url.PathEscape(policyID)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Post(ctx, f5URL("/mgmt/tm/asm/policies/%s/server-technologies", url.PathEscape(policyID)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -327,10 +323,7 @@ func (r *repository) AssignServerTecnologyToSecurityPolicy(ctx context.Context, 
 }
 
 func (r *repository) SetLearningModePolicy(ctx context.Context, policyID string, req request.F5SetLearningModePolicy) (data response.F5SetLearningModePolicy, err error) {
-	res, err := httpclient.Patch(ctx, fmt.Sprintf("%s/mgmt/tm/asm/policies/%s/policy-builder", os.Getenv("F5_URL"), url.PathEscape(policyID)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Patch(ctx, f5URL("/mgmt/tm/asm/policies/%s/policy-builder", url.PathEscape(policyID)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -341,10 +334,7 @@ func (r *repository) SetLearningModePolicy(ctx context.Context, policyID string,
 }
 
 func (r *repository) GetLearningModePolicy(ctx context.Context, policyID string) (data response.F5GetLearningModePolicy, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/asm/policies/%s/policy-builder", os.Getenv("F5_URL"), url.PathEscape(policyID)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/asm/policies/%s/policy-builder", url.PathEscape(policyID)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -355,10 +345,7 @@ func (r *repository) GetLearningModePolicy(ctx context.Context, policyID string)
 }
 
 func (r *repository) GetSecurityPolicy(ctx context.Context, policyID string) (data response.F5GetSecurityPolicy, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/asm/policies/%s", os.Getenv("F5_URL"), url.PathEscape(policyID)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL(pathASMPolicy, url.PathEscape(policyID)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -369,10 +356,7 @@ func (r *repository) GetSecurityPolicy(ctx context.Context, policyID string) (da
 }
 
 func (r *repository) ListBotDefense(ctx context.Context) (data response.F5ListBotDefense, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/security/bot-defense/profile", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/security/bot-defense/profile"), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -383,10 +367,7 @@ func (r *repository) ListBotDefense(ctx context.Context) (data response.F5ListBo
 }
 
 func (r *repository) GetBotDefense(ctx context.Context, fullpath string) (data response.F5BotDefense, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/security/bot-defense/profile/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/security/bot-defense/profile/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -397,10 +378,7 @@ func (r *repository) GetBotDefense(ctx context.Context, fullpath string) (data r
 }
 
 func (r *repository) ListLogProfile(ctx context.Context) (data response.F5ListLogProfile, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/security/log/profile", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/security/log/profile"), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -411,10 +389,7 @@ func (r *repository) ListLogProfile(ctx context.Context) (data response.F5ListLo
 }
 
 func (r *repository) GetLogProfile(ctx context.Context, fullpath string) (data response.F5LogProfile, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/security/log/profile/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/security/log/profile/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -425,10 +400,7 @@ func (r *repository) GetLogProfile(ctx context.Context, fullpath string) (data r
 }
 
 func (r *repository) AttachBotDefenseandLogProfileToVS(ctx context.Context, fullpath string, req request.F5AttachBotDefenseandLogProfileToVS) (data response.F5AttachBotDefenseandLogProfileToVS, err error) {
-	res, err := httpclient.Patch(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/virtual/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Patch(ctx, f5URL(pathLTMVirtual, helper.FormatF5Path(fullpath)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -459,11 +431,11 @@ func (r *repository) Upload(ctx context.Context, name string, fileReq *multipart
 	contentRange := fmt.Sprintf("0-%d/%d", fileSize-1, fileSize)
 	fmt.Printf("Content-Range: %s\n", contentRange)
 
-	res, err := httpclient.PostReader(ctx, fmt.Sprintf("%s/mgmt/shared/file-transfer/uploads/%s", os.Getenv("F5_URL"), name),
+	res, err := httpclient.PostReader(ctx, f5URL("/mgmt/shared/file-transfer/uploads/%s", name),
 		map[string]string{
-			"Content-Type":    "application/octet-stream",
-			"Content-Range":   contentRange,
-			"X-F5-Auth-Token": currentToken(),
+			headerContentType:  contentTypeOctetStream,
+			headerContentRange: contentRange,
+			headerF5AuthToken:  currentToken(),
 		},
 		bytes.NewReader(fileContent),
 		fileSize,
@@ -480,10 +452,7 @@ func (r *repository) Upload(ctx context.Context, name string, fileReq *multipart
 }
 
 func (r *repository) InstallCertOrChain(ctx context.Context, req request.F5Install) (data response.F5Install, err error) {
-	res, err := httpclient.Post(ctx, fmt.Sprintf("%s/mgmt/tm/sys/crypto/cert", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Post(ctx, f5URL("/mgmt/tm/sys/crypto/cert"), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -496,10 +465,7 @@ func (r *repository) InstallCertOrChain(ctx context.Context, req request.F5Insta
 }
 
 func (r *repository) InstallKey(ctx context.Context, req request.F5Install) (data response.F5Install, err error) {
-	res, err := httpclient.Post(ctx, fmt.Sprintf("%s/mgmt/tm/sys/crypto/key", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Post(ctx, f5URL("/mgmt/tm/sys/crypto/key"), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -512,10 +478,7 @@ func (r *repository) InstallKey(ctx context.Context, req request.F5Install) (dat
 }
 
 func (r *repository) ListCertAndChain(ctx context.Context) (data response.F5ListCertAndChain, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/sys/crypto/cert", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/sys/crypto/cert"), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -528,10 +491,7 @@ func (r *repository) ListCertAndChain(ctx context.Context) (data response.F5List
 }
 
 func (r *repository) GetCertAndChain(ctx context.Context, fullpath string) (data response.F5CertAndChain, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/sys/crypto/cert/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/sys/crypto/cert/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -544,10 +504,7 @@ func (r *repository) GetCertAndChain(ctx context.Context, fullpath string) (data
 }
 
 func (r *repository) ListKey(ctx context.Context) (data response.F5ListKey, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/sys/crypto/key", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/sys/crypto/key"), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -560,10 +517,7 @@ func (r *repository) ListKey(ctx context.Context) (data response.F5ListKey, err 
 }
 
 func (r *repository) GetKey(ctx context.Context, fullpath string) (data response.F5Key, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/sys/crypto/key/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/sys/crypto/key/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -576,10 +530,7 @@ func (r *repository) GetKey(ctx context.Context, fullpath string) (data response
 }
 
 func (r *repository) CreateSslSecurityProfile(ctx context.Context, req request.F5CreateSslSecurityProfile) (data response.F5CreateSslSecurityProfile, err error) {
-	res, err := httpclient.Post(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/profile/client-ssl", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Post(ctx, f5URL("/mgmt/tm/ltm/profile/client-ssl"), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -592,10 +543,7 @@ func (r *repository) CreateSslSecurityProfile(ctx context.Context, req request.F
 }
 
 func (r *repository) UpdateSslSecurityProfile(ctx context.Context, fullpath string, req request.F5UpdateSslSecurityProfile) (data response.F5CreateSslSecurityProfile, err error) {
-	res, err := httpclient.Patch(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/profile/client-ssl/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Patch(ctx, f5URL(pathClientSSLProfile, helper.FormatF5Path(fullpath)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -606,10 +554,7 @@ func (r *repository) UpdateSslSecurityProfile(ctx context.Context, fullpath stri
 }
 
 func (r *repository) ActiveSNI(ctx context.Context, fullpath string, req request.F5ActiveSNI) (data response.F5ActiveSNI, err error) {
-	res, err := httpclient.Patch(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/profile/client-ssl/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Patch(ctx, f5URL(pathClientSSLProfile, helper.FormatF5Path(fullpath)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -622,10 +567,7 @@ func (r *repository) ActiveSNI(ctx context.Context, fullpath string, req request
 }
 
 func (r *repository) ListSNI(ctx context.Context) (data response.F5ListSNI, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/profile/client-ssl", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/ltm/profile/client-ssl"), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -638,10 +580,7 @@ func (r *repository) ListSNI(ctx context.Context) (data response.F5ListSNI, err 
 }
 
 func (r *repository) GetSNI(ctx context.Context, fullpath string) (data response.F5SNI, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/profile/client-ssl/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL(pathClientSSLProfile, helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -654,10 +593,7 @@ func (r *repository) GetSNI(ctx context.Context, fullpath string) (data response
 }
 
 func (r *repository) CreateVS(ctx context.Context, req request.F5CreateVS) (data response.F5VS, err error) {
-	res, err := httpclient.Post(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/virtual", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Post(ctx, f5URL("/mgmt/tm/ltm/virtual"), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -668,10 +604,7 @@ func (r *repository) CreateVS(ctx context.Context, req request.F5CreateVS) (data
 }
 
 func (r *repository) ListVS(ctx context.Context) (data response.F5ListVS, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/virtual", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/ltm/virtual"), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -682,10 +615,7 @@ func (r *repository) ListVS(ctx context.Context) (data response.F5ListVS, err er
 }
 
 func (r *repository) GetVS(ctx context.Context, fullpath string) (data response.F5VS, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/virtual/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL(pathLTMVirtual, helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -696,10 +626,7 @@ func (r *repository) GetVS(ctx context.Context, fullpath string) (data response.
 }
 
 func (r *repository) VerifySSLInVS(ctx context.Context, fullpath string) (data response.F5VerifySSLInVS, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/virtual/%s/profiles", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/ltm/virtual/%s/profiles", helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -741,10 +668,7 @@ func decodeF5Response(res *httpclient.Response, operation string, data interface
 }
 
 func (r *repository) ListVirtualAddress(ctx context.Context) (data response.F5ListVirtualAddress, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/virtual-address", os.Getenv("F5_URL")), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/ltm/virtual-address"), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -755,10 +679,7 @@ func (r *repository) ListVirtualAddress(ctx context.Context) (data response.F5Li
 }
 
 func (r *repository) GetVirtualAddress(ctx context.Context, fullpath string) (data response.F5VirtualAddress, err error) {
-	res, err := httpclient.Get(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/virtual-address/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/ltm/virtual-address/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return data, err
 	}
@@ -769,10 +690,7 @@ func (r *repository) GetVirtualAddress(ctx context.Context, fullpath string) (da
 }
 
 func (r *repository) AttachBotDefenseToVSProfile(ctx context.Context, fullpath string, req request.F5VSProfile) (data response.F5VSProfile, err error) {
-	res, err := httpclient.Post(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/virtual/%s/profiles", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	}, req)
+	res, err := httpclient.Post(ctx, f5URL("/mgmt/tm/ltm/virtual/%s/profiles", helper.FormatF5Path(fullpath)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
@@ -783,10 +701,7 @@ func (r *repository) AttachBotDefenseToVSProfile(ctx context.Context, fullpath s
 }
 
 func (r *repository) DeleteVS(ctx context.Context, fullpath string) (err error) {
-	res, err := httpclient.Delete(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/virtual/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Delete(ctx, f5URL(pathLTMVirtual, helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return err
 	}
@@ -797,10 +712,7 @@ func (r *repository) DeleteVS(ctx context.Context, fullpath string) (err error) 
 }
 
 func (r *repository) DeleteSecurityPolicy(ctx context.Context, policyID string) (err error) {
-	res, err := httpclient.Delete(ctx, fmt.Sprintf("%s/mgmt/tm/asm/policies/%s", os.Getenv("F5_URL"), url.PathEscape(policyID)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Delete(ctx, f5URL(pathASMPolicy, url.PathEscape(policyID)), jsonHeaders())
 	if err != nil {
 		return err
 	}
@@ -811,10 +723,7 @@ func (r *repository) DeleteSecurityPolicy(ctx context.Context, policyID string) 
 }
 
 func (r *repository) DeleteSslSecurityProfile(ctx context.Context, fullpath string) (err error) {
-	res, err := httpclient.Delete(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/profile/client-ssl/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Delete(ctx, f5URL(pathClientSSLProfile, helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return err
 	}
@@ -825,10 +734,7 @@ func (r *repository) DeleteSslSecurityProfile(ctx context.Context, fullpath stri
 }
 
 func (r *repository) DeletePool(ctx context.Context, fullpath string) (err error) {
-	res, err := httpclient.Delete(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/pool/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Delete(ctx, f5URL("/mgmt/tm/ltm/pool/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return err
 	}
@@ -839,10 +745,7 @@ func (r *repository) DeletePool(ctx context.Context, fullpath string) (err error
 }
 
 func (r *repository) DeleteNode(ctx context.Context, fullpath string) (err error) {
-	res, err := httpclient.Delete(ctx, fmt.Sprintf("%s/mgmt/tm/ltm/node/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Delete(ctx, f5URL("/mgmt/tm/ltm/node/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return err
 	}
@@ -853,10 +756,7 @@ func (r *repository) DeleteNode(ctx context.Context, fullpath string) (err error
 }
 
 func (r *repository) DeleteCertOrChain(ctx context.Context, fullpath string) (err error) {
-	res, err := httpclient.Delete(ctx, fmt.Sprintf("%s/mgmt/tm/sys/crypto/cert/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Delete(ctx, f5URL("/mgmt/tm/sys/crypto/cert/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return err
 	}
@@ -867,10 +767,7 @@ func (r *repository) DeleteCertOrChain(ctx context.Context, fullpath string) (er
 }
 
 func (r *repository) DeleteKey(ctx context.Context, fullpath string) (err error) {
-	res, err := httpclient.Delete(ctx, fmt.Sprintf("%s/mgmt/tm/sys/crypto/key/%s", os.Getenv("F5_URL"), helper.FormatF5Path(fullpath)), map[string]string{
-		"Content-Type":    "application/json",
-		"X-F5-Auth-Token": currentToken(),
-	})
+	res, err := httpclient.Delete(ctx, f5URL("/mgmt/tm/sys/crypto/key/%s", helper.FormatF5Path(fullpath)), jsonHeaders())
 	if err != nil {
 		return err
 	}
