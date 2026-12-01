@@ -100,12 +100,7 @@ func (r *Subscriber) Run() error {
 	for {
 		switch v := psc.Receive().(type) {
 		case redis.Message:
-			var result interface{}
-			if err := json.Unmarshal(v.Data, &result); err != nil {
-				log.Println("Error unmarshalling message from redis")
-				continue
-			}
-			r.broadcast(v.Data)
+			r.handleMessage(v.Data)
 		case redis.Subscription:
 			log.Println("New subscription received to channel:", v.Channel, "subscription count:", v.Count)
 		case error:
@@ -158,6 +153,17 @@ func (r *Subscriber) RunWithRetry(ctx context.Context) {
 		}
 		backoff = min(backoff*2, runRetryMaxBackoff)
 	}
+}
+
+// handleMessage broadcasts data to the websocket connections if it is valid JSON.
+func (r *Subscriber) handleMessage(data []byte) {
+	var result interface{}
+	err := json.Unmarshal(data, &result)
+	if err != nil {
+		log.Println("Error unmarshalling message from redis")
+		return
+	}
+	r.broadcast(data)
 }
 
 // broadcast the provided message to all connected websocket connections.
