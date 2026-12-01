@@ -176,3 +176,23 @@ func TestDeleteSecurityProfileOutcomes(t *testing.T) {
 		})
 	}
 }
+
+// The F5 delete runs after the handler has returned. It must not use the
+// request context, which gin cancels (and reuses) once the request ends.
+func TestDeleteSecurityProfileUsesDetachedContext(t *testing.T) {
+	gate := make(chan struct{})
+	f := newDeleteFixture(&deleteF5Repo{gate: gate}, nil)
+
+	err := f.usecase.DeleteSecurityProfile(f.ctx, "sp-1")
+	if err != nil {
+		close(gate)
+		t.Fatal(err)
+	}
+	f.cancel() // the request ends
+	close(gate)
+
+	got := f.waitFinalAudit(t)
+	if got.level != "info" || !strings.Contains(got.metadata, "deleted successfully") {
+		t.Fatalf("final audit = %+v, want successful delete after the request ended", got)
+	}
+}

@@ -170,7 +170,7 @@ func (u *usecase) DeleteSecurityProfile(c *gin.Context, id string) (err error) {
 		return err
 	}
 
-	go u.finishDeleteSecurityProfile(c, mSecurityProfile, mProject, mLog)
+	go u.finishDeleteSecurityProfile(detachedContext(c), mSecurityProfile, mProject, mLog)
 
 	go u.auditlogRepo.InfoToLog(mLog, constant.AuditMethodDeleteSecurityProfile, fmt.Sprintf("Security Profile %s is being deleted", mSecurityProfile.Name))
 
