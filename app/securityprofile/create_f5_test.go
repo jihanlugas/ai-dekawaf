@@ -131,14 +131,25 @@ func TestCreateF5SecurityProfileTransparentPolicy(t *testing.T) {
 // A failed step must still return the paths of everything created before it,
 // because delete uses them to clean up F5.
 func TestCreateF5SecurityProfileKeepsCreatedPathsOnFailure(t *testing.T) {
+	// Paths: node, pool, cert, chain, key, client SSL, virtual server, policy, policy ID.
+	const (
+		node = "/Common/node"
+		pool = "/Common/pool"
+		cert = "/Common/my-profile-SUFFIX.crt"
+		key  = "/Common/my-profile-SUFFIX.key"
+		ssl  = "/Common/my-profile-client-ssl"
+		vs   = "/Common/my-profile-vs"
+	)
 	cases := []struct {
 		name   string
 		failAt int
 		want   []string
 	}{
-		{"CreatePool fails", 1, []string{"/Common/node", "", "", "", "", ""}},
-		{"CreateVS fails", 8, []string{"/Common/node", "/Common/pool", "/Common/my-profile-SUFFIX.crt", "",
-			"/Common/my-profile-SUFFIX.key", "/Common/my-profile-client-ssl"}},
+		{"CreatePool fails", 1, []string{node, "", "", "", "", "", "", "", ""}},
+		{"ActiveSNI fails", 7, []string{node, pool, cert, "", key, ssl, "", "", ""}},
+		{"CreateVS fails", 8, []string{node, pool, cert, "", key, ssl, "", "", ""}},
+		{"AssignSecurityPolicyToVS fails", 10,
+			[]string{node, pool, cert, "", key, ssl, vs, "/Common/my-profile-policy", "policy-id"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -149,9 +160,10 @@ func TestCreateF5SecurityProfileKeepsCreatedPathsOnFailure(t *testing.T) {
 			}
 			got := []string{profile.F5NodeFullPath, profile.F5PoolFullPath,
 				randomSuffix.ReplaceAllString(profile.F5CertificatePath, "-SUFFIX"), profile.F5ChainPath,
-				randomSuffix.ReplaceAllString(profile.F5KeyPath, "-SUFFIX"), profile.F5ClientSSLFullPath}
-			if strings.Join(got, "|") != strings.Join(tc.want, "|") || profile.F5VirtualServerFullPath != "" {
-				t.Fatalf("paths = %q (vs %q), want %q", got, profile.F5VirtualServerFullPath, tc.want)
+				randomSuffix.ReplaceAllString(profile.F5KeyPath, "-SUFFIX"), profile.F5ClientSSLFullPath,
+				profile.F5VirtualServerFullPath, profile.F5PolicyFullPath, profile.F5PolicyID}
+			if strings.Join(got, "|") != strings.Join(tc.want, "|") {
+				t.Fatalf("paths = %q\nwant    %q", got, tc.want)
 			}
 		})
 	}
