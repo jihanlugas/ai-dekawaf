@@ -111,3 +111,17 @@ func TestRunWithRetryResetsAfterHealthyRun(t *testing.T) {
 		t.Fatalf("waits = %v, want %v", *waits, want)
 	}
 }
+
+func TestHandleMessageBroadcastsOnlyValidJSON(t *testing.T) {
+	sub := NewSubscriber(downPool(), "test")
+	for _, data := range []string{`not json`, `{"project_id":"p1"}`, `{"broken":`, `[1,2]`} {
+		sub.handleMessage([]byte(data))
+	}
+	var got []string
+	for len(sub.messages) > 0 {
+		got = append(got, string(<-sub.messages))
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]string{`{"project_id":"p1"}`, `[1,2]`}) {
+		t.Fatalf("broadcast %q, want only the valid JSON messages", got)
+	}
+}

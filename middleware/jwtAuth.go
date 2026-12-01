@@ -35,56 +35,58 @@ func AuthorizeJWT() gin.HandlerFunc {
 			err := errors.New("Token not found.")
 			logger.Error(noAuthorizationHeaderFound, err)
 			response.ErrorAbort(c, http.StatusUnauthorized, noAuthorizationHeaderFound, err, nil)
-
 			return
 		}
 
-		typeToken := strings.Split(authHeader, " ")
-		if len(typeToken) != 2 || typeToken[0] != "Bearer" {
+		tokenString, ok := bearerToken(authHeader)
+		if !ok {
 			logger.Error(tokenAuthorizationNotValid, nil)
 			response.ErrorAbort(c, http.StatusUnauthorized, tokenAuthorizationNotValid, nil, nil)
-
 			return
 		}
 
-		extractedToken := strings.Split(authHeader, "Bearer ")
-		authHeader = strings.TrimSpace(extractedToken[1])
-		// logger.Info("Authorization Token", logrus.Fields{"token": authHeader})
-
-		token, err := validateToken(authHeader)
+		token, err := validateToken(tokenString)
 		if err != nil {
 			logger.Error(tokenAuthorizationNotValid, nil)
 			response.ErrorAbort(c, http.StatusUnauthorized, tokenAuthorizationNotValid, err, nil)
-
 			return
 		}
-
-		if token.Valid {
-			claims := token.Claims.(jwt.MapClaims)
-			// logger.Info("Token is Valid", logrus.Fields{"claims": claims})
-			roles := fmt.Sprintf("%s", claims["role"])
-			// Bind Token Claims
-
-			// Inject Consumer ID & Type for Prometheus Metrics
-			if userID, ok := claims["user_id"].(string); ok && userID != "" {
-				c.Writer.Header().Set("X-Consumer-ID", userID)
-			}
-			if role, ok := claims["role"].(string); ok && (role == "Superadmin" || role == "GodMode") {
-				c.Writer.Header().Set("X-Consumer-Type", "admin")
-			} else {
-				c.Writer.Header().Set("X-Consumer-Type", "customer")
-			}
-
-			c.Set(constant.ContextUserRole, roles)
-			c.Set(constant.ContextUserID, claims["user_id"])
-			c.Set(constant.ContextOrganizationID, claims["organization_id"])
-			c.Next()
-		} else {
+		if !token.Valid {
 			logger.Error(noAuthorizationHeaderFound, err)
 			response.ErrorAbort(c, http.StatusUnauthorized, "Not Valid Token or Token Expired", err, nil)
 			return
 		}
+
+		setClaims(c, token.Claims.(jwt.MapClaims))
+		c.Next()
 	}
+}
+
+// bearerToken returns the token of an "Authorization: Bearer <token>" header.
+// The header must be exactly the scheme and the token separated by one space.
+func bearerToken(header string) (string, bool) {
+	parts := strings.Split(header, " ")
+	if len(parts) != 2 || parts[0] != "Bearer" {
+		return "", false
+	}
+	return strings.TrimSpace(parts[1]), true
+}
+
+// setClaims stores the token claims in the request context and sets the
+// X-Consumer-ID and X-Consumer-Type headers used by the Prometheus metrics.
+func setClaims(c *gin.Context, claims jwt.MapClaims) {
+	if userID, ok := claims["user_id"].(string); ok && userID != "" {
+		c.Writer.Header().Set("X-Consumer-ID", userID)
+	}
+	if role, ok := claims["role"].(string); ok && (role == "Superadmin" || role == "GodMode") {
+		c.Writer.Header().Set("X-Consumer-Type", "admin")
+	} else {
+		c.Writer.Header().Set("X-Consumer-Type", "customer")
+	}
+
+	c.Set(constant.ContextUserRole, fmt.Sprintf("%s", claims["role"]))
+	c.Set(constant.ContextUserID, claims["user_id"])
+	c.Set(constant.ContextOrganizationID, claims["organization_id"])
 }
 
 // debugPrintAuthHeader prints the Authorization header only in local development,
