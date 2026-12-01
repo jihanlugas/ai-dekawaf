@@ -57,7 +57,8 @@ func TestFinishUpdateCertificateCleansUpOldResourcesOnlyAfterSave(t *testing.T) 
 
 			for _, path := range oldPaths {
 				if slices.Contains(f5Repo.deleted, path) != tc.wantCleanup {
-					t.Fatalf("old resource %s deleted = %v, want %v (deleted %v)", path, !tc.wantCleanup, tc.wantCleanup, f5Repo.deleted)
+					t.Fatalf("old resource %s deleted = %v, want %v (deleted %v)",
+						path, !tc.wantCleanup, tc.wantCleanup, f5Repo.deleted)
 				}
 			}
 			if len(repo.saved) != 1 {

@@ -224,7 +224,13 @@ func detachedContext(c *gin.Context) *gin.Context {
 
 // finishCreateSecurityProfile creates the F5 resources for a new profile and
 // records the outcome. It runs asynchronously after CreateSecurityProfile returns.
-func (u *usecase) finishCreateSecurityProfile(ctx *gin.Context, req request.CreateSecurityProfile, mSecurityProfile model.SecurityProfile, mProject model.Project, mLog model.Auditlog) {
+func (u *usecase) finishCreateSecurityProfile(
+	ctx *gin.Context,
+	req request.CreateSecurityProfile,
+	mSecurityProfile model.SecurityProfile,
+	mProject model.Project,
+	mLog model.Auditlog,
+) {
 	mSecurityProfile, err := u.createF5SecurityProfile(ctx, req, mSecurityProfile)
 	if err != nil {
 		mSecurityProfile.Status = model.SecurityProfileStatusInactive
@@ -255,7 +261,12 @@ func (u *usecase) finishCreateSecurityProfile(ctx *gin.Context, req request.Crea
 
 // finishDeleteSecurityProfile removes the F5 resources and the database row of a
 // profile and records the outcome. It runs asynchronously after DeleteSecurityProfile returns.
-func (u *usecase) finishDeleteSecurityProfile(ctx *gin.Context, mSecurityProfile model.SecurityProfile, mProject model.Project, mLog model.Auditlog) {
+func (u *usecase) finishDeleteSecurityProfile(
+	ctx *gin.Context,
+	mSecurityProfile model.SecurityProfile,
+	mProject model.Project,
+	mLog model.Auditlog,
+) {
 	err := u.deleteF5SecurityProfile(ctx, &mSecurityProfile)
 	if err != nil {
 		mSecurityProfile.Status = model.SecurityProfileStatusInactive
@@ -301,7 +312,13 @@ func (u *usecase) finishDeleteSecurityProfile(ctx *gin.Context, mSecurityProfile
 
 // finishUpdateSecurityProfileCertificate replaces the certificate on F5 and records
 // the outcome. It runs asynchronously after UpdateSecurityProfileCertificate returns.
-func (u *usecase) finishUpdateSecurityProfileCertificate(ctx *gin.Context, profile model.SecurityProfile, req request.UpdateSecurityProfileCertificate, project model.Project, audit model.Auditlog) {
+func (u *usecase) finishUpdateSecurityProfileCertificate(
+	ctx *gin.Context,
+	profile model.SecurityProfile,
+	req request.UpdateSecurityProfileCertificate,
+	project model.Project,
+	audit model.Auditlog,
+) {
 	oldProfile := profile
 	updated, updateErr := u.updateF5Certificate(ctx, profile, req)
 	if updateErr != nil {

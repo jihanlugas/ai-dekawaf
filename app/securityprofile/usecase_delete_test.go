@@ -131,49 +131,62 @@ func lastSavedStatus(saved chan model.SecurityProfile) model.SecurityProfileStat
 	}
 }
 
+type deleteOutcomeCase struct {
+	name        string
+	f5Err       error
+	dbErr       error
+	wantLevel   string
+	wantMessage string
+	wantDeleted bool
+	wantStatus  model.SecurityProfileStatus
+}
+
 func TestDeleteSecurityProfileOutcomes(t *testing.T) {
-	cases := []struct {
-		name        string
-		f5Err       error
-		dbErr       error
-		wantLevel   string
-		wantMessage string
-		wantDeleted bool
-		wantStatus  model.SecurityProfileStatus
-	}{
-		{"F5 delete fails", errors.New("f5 down"), nil, "error", "Failed to delete Security Profile resources", false, model.SecurityProfileStatusInactive},
-		{"database delete fails", nil, errors.New("db down"), "error", "Failed to delete Security Profile from database", true, model.SecurityProfileStatusInactive},
-		{"success", nil, nil, "info", "deleted successfully", true, ""},
+	cases := []deleteOutcomeCase{
+		{
+			name: "F5 delete fails", f5Err: errors.New("f5 down"),
+			wantLevel: "error", wantMessage: "Failed to delete Security Profile resources",
+			wantStatus: model.SecurityProfileStatusInactive,
+		},
+		{
+			name: "database delete fails", dbErr: errors.New("db down"),
+			wantLevel: "error", wantMessage: "Failed to delete Security Profile from database",
+			wantDeleted: true, wantStatus: model.SecurityProfileStatusInactive,
+		},
+		{
+			name:      "success",
+			wantLevel: "info", wantMessage: "deleted successfully", wantDeleted: true,
+		},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newDeleteFixture(&deleteF5Repo{fail: tc.f5Err}, tc.dbErr)
-			defer f.cancel()
+		t.Run(tc.name, func(t *testing.T) { checkDeleteOutcome(t, tc) })
+	}
+}
 
-			err := f.usecase.DeleteSecurityProfile(f.ctx, "sp-1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := f.waitFinalAudit(t)
-			if got.level != tc.wantLevel || !strings.Contains(got.metadata, tc.wantMessage) {
-				t.Fatalf("final audit = %+v, want %s containing %q", got, tc.wantLevel, tc.wantMessage)
-			}
+func checkDeleteOutcome(t *testing.T, tc deleteOutcomeCase) {
+	f := newDeleteFixture(&deleteF5Repo{fail: tc.f5Err}, tc.dbErr)
+	defer f.cancel()
 
-			deleted := len(f.repo.deleted) == 1
-			if deleted != tc.wantDeleted {
-				t.Fatalf("DeleteByID called = %v, want %v", deleted, tc.wantDeleted)
-			}
-			// The first save marks the profile pending; on failure the last one marks it inactive.
-			first := <-f.repo.saved
-			if first.Status != model.SecurityProfileStatusPending {
-				t.Fatalf("first saved status = %q, want pending", first.Status)
-			}
-			if tc.wantStatus != "" {
-				if status := lastSavedStatus(f.repo.saved); status != tc.wantStatus {
-					t.Fatalf("last saved status = %q, want %q", status, tc.wantStatus)
-				}
-			}
-		})
+	err := f.usecase.DeleteSecurityProfile(f.ctx, "sp-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := f.waitFinalAudit(t)
+	if got.level != tc.wantLevel || !strings.Contains(got.metadata, tc.wantMessage) {
+		t.Fatalf("final audit = %+v, want %s containing %q", got, tc.wantLevel, tc.wantMessage)
+	}
+	deleted := len(f.repo.deleted) == 1
+	if deleted != tc.wantDeleted {
+		t.Fatalf("DeleteByID called = %v, want %v", deleted, tc.wantDeleted)
+	}
+	// The first save marks the profile pending; on failure the last one marks it inactive.
+	first := <-f.repo.saved
+	if first.Status != model.SecurityProfileStatusPending {
+		t.Fatalf("first saved status = %q, want pending", first.Status)
+	}
+	status := lastSavedStatus(f.repo.saved)
+	if tc.wantStatus != "" && status != tc.wantStatus {
+		t.Fatalf("last saved status = %q, want %q", status, tc.wantStatus)
 	}
 }
 
