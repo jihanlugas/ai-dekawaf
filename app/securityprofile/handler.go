@@ -60,6 +60,10 @@ func (h *Handler) Page(c *gin.Context) {
 	}
 
 	mSecurityProfiles, count, err := h.Usecase.PageSecurityProfile(c, req)
+	if errors.Is(err, constant.ErrInvalidSortField) {
+		response.Error(c, http.StatusBadRequest, constant.ErrInvalidRequest, err, nil)
+		return
+	}
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, "Failed to retrieve security profiles", err, nil)
 		return

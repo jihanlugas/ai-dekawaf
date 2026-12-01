@@ -2,7 +2,10 @@ package constant
 
 import "errors"
 
-var ErrInvalidCertificate = errors.New("invalid certificate or private key")
+var (
+	ErrInvalidCertificate = errors.New("invalid certificate or private key")
+	ErrInvalidSortField   = errors.New("invalid sort field")
+)
 
 const (
 	FAILED_TO_CREATE_UUID = "failed to generate UUID: %w"
