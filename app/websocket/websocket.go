@@ -2,6 +2,7 @@ package websocket
 
 import (
 	"ai-dekawaf/wsredis"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -92,25 +93,8 @@ func InitHandler() *WebsocketHandler {
 		return nil
 	})
 
-	go func() {
-		for {
-			err := newHandler.wsSub.Run()
-			if err == nil {
-				break
-			}
-			log.Println(err)
-		}
-	}()
-
-	go func() {
-		for {
-			err := newHandler.wsAdminSub.Run()
-			if err == nil {
-				break
-			}
-			log.Println(err)
-		}
-	}()
+	go newHandler.wsSub.RunWithRetry(context.Background())
+	go newHandler.wsAdminSub.RunWithRetry(context.Background())
 
 	return &newHandler
 }
