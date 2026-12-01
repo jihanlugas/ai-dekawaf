@@ -12,6 +12,9 @@ const (
 	ErrProjectNotAvailable        = "Unable to create security profile service due to the project being either suspended or terminated."
 	ErrCheckProjectAvailability   = "Failed to check project availability"
 
+	ErrInvalidRequest           = "Invalid request"
+	ErrMissingSecurityProfileID = "Missing security profile ID"
+
 	ErrCertificateAndKeyRequired = "%w: certificate and private key are required"
 	ErrCertificateValidity       = "%w: certificate is expired or not yet valid"
 	ErrCertificateFileOpen       = "open %s: %w"

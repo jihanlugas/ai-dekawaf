@@ -39,7 +39,7 @@ func (h *Handler) Page(c *gin.Context) {
 	var req request.PageSecurityProfile
 	err = c.ShouldBindQuery(&req)
 	if err != nil {
-		response.Error(c, http.StatusBadRequest, "Invalid request", err, nil)
+		response.Error(c, http.StatusBadRequest, constant.ErrInvalidRequest, err, nil)
 		return
 	}
 
@@ -55,7 +55,7 @@ func (h *Handler) Page(c *gin.Context) {
 	err = v.Struct(&req)
 	if err != nil {
 		errValidator := validator.MapValidationErrors(err)
-		response.Error(c, http.StatusBadRequest, "Invalid request", err, errValidator)
+		response.Error(c, http.StatusBadRequest, constant.ErrInvalidRequest, err, errValidator)
 		return
 	}
 
@@ -99,7 +99,7 @@ func (h *Handler) Create(c *gin.Context) {
 
 	err = c.ShouldBind(&req)
 	if err != nil {
-		response.Error(c, http.StatusBadRequest, "Invalid request", err, nil)
+		response.Error(c, http.StatusBadRequest, constant.ErrInvalidRequest, err, nil)
 		return
 	}
 
@@ -115,14 +115,14 @@ func (h *Handler) Create(c *gin.Context) {
 	err = v.Struct(&req)
 	if err != nil {
 		errValidator := validator.MapValidationErrors(err)
-		response.Error(c, http.StatusBadRequest, "Invalid request", err, errValidator)
+		response.Error(c, http.StatusBadRequest, constant.ErrInvalidRequest, err, errValidator)
 		return
 	}
 
 	err = h.Usecase.CreateSecurityProfile(c, req)
 	if err != nil {
 		if errors.Is(err, constant.ErrInvalidCertificate) {
-			response.Error(c, http.StatusBadRequest, "Invalid request", err, nil)
+			response.Error(c, http.StatusBadRequest, constant.ErrInvalidRequest, err, nil)
 			return
 		}
 		response.Error(c, http.StatusInternalServerError, "Failed to create security profile", err, nil)
@@ -150,21 +150,21 @@ func (h *Handler) Create(c *gin.Context) {
 func (h *Handler) UpdateCertificate(c *gin.Context) {
 	id := c.Param("id")
 	if id == "" {
-		response.Error(c, http.StatusBadRequest, "Missing security profile ID", nil, nil)
+		response.Error(c, http.StatusBadRequest, constant.ErrMissingSecurityProfileID, nil, nil)
 		return
 	}
 	var req request.UpdateSecurityProfileCertificate
 	if err := c.ShouldBind(&req); err != nil {
-		response.Error(c, http.StatusBadRequest, "Invalid request", err, nil)
+		response.Error(c, http.StatusBadRequest, constant.ErrInvalidRequest, err, nil)
 		return
 	}
 	if err := validator.Validator.Struct(&req); err != nil {
-		response.Error(c, http.StatusBadRequest, "Invalid request", err, validator.MapValidationErrors(err))
+		response.Error(c, http.StatusBadRequest, constant.ErrInvalidRequest, err, validator.MapValidationErrors(err))
 		return
 	}
 	if err := h.Usecase.UpdateSecurityProfileCertificate(c, id, req); err != nil {
 		if errors.Is(err, constant.ErrInvalidCertificate) {
-			response.Error(c, http.StatusBadRequest, "Invalid request", err, nil)
+			response.Error(c, http.StatusBadRequest, constant.ErrInvalidRequest, err, nil)
 			return
 		}
 		response.Error(c, http.StatusInternalServerError, "Failed to update security profile certificate", err, nil)
@@ -188,7 +188,7 @@ func (h *Handler) UpdateCertificate(c *gin.Context) {
 func (h *Handler) Get(c *gin.Context) {
 	id := c.Param("id")
 	if id == "" {
-		response.Error(c, http.StatusBadRequest, "Missing security profile ID", nil, nil)
+		response.Error(c, http.StatusBadRequest, constant.ErrMissingSecurityProfileID, nil, nil)
 		return
 	}
 
@@ -216,7 +216,7 @@ func (h *Handler) Get(c *gin.Context) {
 func (h *Handler) Delete(c *gin.Context) {
 	id := c.Param("id")
 	if id == "" {
-		response.Error(c, http.StatusBadRequest, "Missing security profile ID", nil, nil)
+		response.Error(c, http.StatusBadRequest, constant.ErrMissingSecurityProfileID, nil, nil)
 		return
 	}
 
