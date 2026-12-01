@@ -157,14 +157,17 @@ func checkPasswordComplexity(fl validator.FieldLevel) bool {
 	var capitalFlag, lowerCaseFlag, numberFlag, specialCharFlag bool
 	for _, c := range passwd {
 
-		if unicode.IsUpper(c) {
+		switch {
+		case unicode.IsUpper(c):
 			capitalFlag = true
-		} else if unicode.IsLower(c) {
+		case unicode.IsLower(c):
 			lowerCaseFlag = true
-		} else if unicode.IsDigit(c) {
+		case unicode.IsDigit(c):
 			numberFlag = true
-		} else if unicode.IsSymbol(c) || unicode.IsPunct(c) {
+		case unicode.IsSymbol(c) || unicode.IsPunct(c):
 			specialCharFlag = true
+		default:
+			// Whitespace and other characters do not count towards complexity.
 		}
 		if capitalFlag && lowerCaseFlag && numberFlag && specialCharFlag {
 			return true

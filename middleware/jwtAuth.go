@@ -122,19 +122,18 @@ func GetUserRole(c *gin.Context) string {
 
 // GetRoleName returns the role name from the role ID.
 func GetRoleName(id int64) string {
-	var roleName string
 	switch id {
 	case 1:
-		roleName = "Owner"
+		return "Owner"
 	case 2:
-		roleName = "Member"
+		return "Member"
 	case 3:
-		roleName = "Customer-Care"
+		return "Customer-Care"
 	case 99:
-		roleName = "Superadmin"
+		return "Superadmin"
 	case 100:
-		roleName = "GodMode"
+		return "GodMode"
+	default:
+		return ""
 	}
-
-	return roleName
 }

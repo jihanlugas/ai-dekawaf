@@ -645,3 +645,24 @@ func TestJSONHeadersUsesCurrentToken(t *testing.T) {
 		t.Fatalf("Content-Type = %q, want %q", refreshed[headerContentType], contentTypeJSON)
 	}
 }
+
+func TestLoginRequiresTokenExpiration(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"token":{"token":"no-expiry-token"}}`))
+	}))
+	defer server.Close()
+	t.Setenv("F5_URL", server.URL)
+	oldToken := Token
+	Token = "old-token"
+	t.Cleanup(func() { Token = oldToken })
+
+	repo := NewRepository()
+	t.Cleanup(func() { repo.(*repository).stopTokenRefresh() })
+	err := repo.Login(context.Background())
+	if err == nil || err.Error() != "login response did not include token expiration" {
+		t.Fatalf("Login error = %v, want missing expiration error", err)
+	}
+	if Token != "old-token" {
+		t.Fatalf("Token = %q, want it unchanged", Token)
+	}
+}

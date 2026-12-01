@@ -154,13 +154,13 @@ func (r *repository) Login(ctx context.Context) (err error) {
 		return fmt.Errorf("login response did not include token")
 	}
 
-	expiresAt := time.Time{}
-	if data.Token.ExpirationMicros > 0 {
+	var expiresAt time.Time
+	switch {
+	case data.Token.ExpirationMicros > 0:
 		expiresAt = time.UnixMicro(data.Token.ExpirationMicros)
-	} else if data.Token.Timeout > 0 {
+	case data.Token.Timeout > 0:
 		expiresAt = time.Now().Add(time.Duration(data.Token.Timeout) * time.Second)
-	}
-	if expiresAt.IsZero() {
+	default:
 		return fmt.Errorf("login response did not include token expiration")
 	}
 

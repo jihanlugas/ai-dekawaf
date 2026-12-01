@@ -80,7 +80,10 @@ func TestRunWithRetryBacksOffAndCaps(t *testing.T) {
 	sub := NewSubscriber(downPool(), "test")
 
 	done := make(chan struct{})
-	go func() { sub.RunWithRetry(ctx); close(done) }()
+	go func() {
+		sub.RunWithRetry(ctx)
+		close(done)
+	}()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):

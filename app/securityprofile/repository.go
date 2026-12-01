@@ -82,8 +82,6 @@ func (r *repository) Page(req request.PageSecurityProfile) (mSecurityProfiles []
 
 	if strings.EqualFold(req.SortOrder, "asc") {
 		sortOrder = "asc"
-	} else if strings.EqualFold(req.SortOrder, "desc") {
-		sortOrder = "desc"
 	}
 
 	query = query.Order(sortField + " " + sortOrder)
