@@ -319,30 +319,17 @@ func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecu
 	}
 	mNewSecurityProfile.F5VirtualServerFullPath = resCreateVS.FullPath
 
-	reqF5 := request.F5CreateSecurityPolicy{}
-	switch req.EnforcementMode {
-	case "blocking":
-		reqF5 = request.F5CreateSecurityPolicy{
-			Name:                 fmt.Sprintf("%s-policy", helper.Slugify(req.Name)),
-			EnforcementMode:      "blocking",
-			ApplicationLanguage:  "auto-detect",
-			CaseInsensitive:      false,
-			ProtocolIndependent:  false,
-			Active:               true,
-			PolicyBuilderEnabled: true,
-		}
-	case "transparent":
-		reqF5 = request.F5CreateSecurityPolicy{
-			Name:                 fmt.Sprintf("%s-policy", helper.Slugify(req.Name)),
-			EnforcementMode:      "transparent",
-			ApplicationLanguage:  "auto-detect",
-			CaseInsensitive:      false,
-			ProtocolIndependent:  false,
-			Active:               true,
-			PolicyBuilderEnabled: true,
-		}
-	default:
+	if req.EnforcementMode != "blocking" && req.EnforcementMode != "transparent" {
 		return mNewSecurityProfile, fmt.Errorf("unsupported enforcement mode: %s", req.EnforcementMode)
+	}
+	reqF5 := request.F5CreateSecurityPolicy{
+		Name:                 fmt.Sprintf("%s-policy", helper.Slugify(req.Name)),
+		EnforcementMode:      req.EnforcementMode,
+		ApplicationLanguage:  "auto-detect",
+		CaseInsensitive:      false,
+		ProtocolIndependent:  false,
+		Active:               true,
+		PolicyBuilderEnabled: true,
 	}
 
 	resCreateSecurityPolicy, err := helper.LogF5Request("CreateSecurityPolicy", func() (response.F5CreateSecurityPolicy, error) {
