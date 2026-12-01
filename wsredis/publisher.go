@@ -68,7 +68,10 @@ func PublishWithRetry(pool *redis.Pool, channel string, data []byte) error {
 
 		conn := pool.Get()
 		err := Publish(conn, channel, data)
-		conn.Close() // always return connection to pool
+		closeErr := conn.Close() // always return connection to pool
+		if closeErr != nil {
+			log.Printf("failed to return redis connection to pool: %v", closeErr)
+		}
 		if err == nil {
 			return nil
 		}

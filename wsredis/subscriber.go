@@ -86,7 +86,10 @@ func (r *Subscriber) Run() error {
 	conn := r.pool.Get()
 	defer conn.Close()
 	psc := redis.PubSubConn{Conn: conn}
-	psc.Subscribe(r.channel)
+	err := psc.Subscribe(r.channel)
+	if err != nil {
+		return errors.Wrap(err, "Error subscribing to redis channel")
+	}
 	go r.connHandler()
 	for {
 		switch v := psc.Receive().(type) {
