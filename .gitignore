@@ -6,3 +6,7 @@
 .vscode/
 
 prompt
+# Scan output
+coverage.out
+gosec-report.json
+.scannerwork/
