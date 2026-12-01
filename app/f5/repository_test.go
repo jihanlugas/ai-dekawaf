@@ -613,3 +613,35 @@ func TestDeleteCertKeyEndpointsAndNotFound(t *testing.T) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }
+
+func TestF5URL(t *testing.T) {
+	t.Setenv("F5_URL", "https://f5.example")
+	cases := []struct {
+		got, want string
+	}{
+		{f5URL("/mgmt/tm/ltm/node"), "https://f5.example/mgmt/tm/ltm/node"},
+		{f5URL("/mgmt/tm/ltm/virtual/%s/profiles", "~Common~vs"), "https://f5.example/mgmt/tm/ltm/virtual/~Common~vs/profiles"},
+	}
+	for _, tc := range cases {
+		if tc.got != tc.want {
+			t.Errorf("f5URL = %q, want %q", tc.got, tc.want)
+		}
+	}
+}
+
+func TestJSONHeadersUsesCurrentToken(t *testing.T) {
+	previous := currentToken()
+	t.Cleanup(func() { updateToken(previous) })
+
+	updateToken("first")
+	first := jsonHeaders()
+	updateToken("refreshed")
+	refreshed := jsonHeaders()
+
+	if first[headerF5AuthToken] != "first" || refreshed[headerF5AuthToken] != "refreshed" {
+		t.Fatalf("token headers = %q, %q; want first, refreshed", first[headerF5AuthToken], refreshed[headerF5AuthToken])
+	}
+	if refreshed[headerContentType] != contentTypeJSON {
+		t.Fatalf("Content-Type = %q, want %q", refreshed[headerContentType], contentTypeJSON)
+	}
+}
