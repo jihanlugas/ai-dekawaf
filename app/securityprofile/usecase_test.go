@@ -22,6 +22,7 @@ import (
 	"math/big"
 	"mime/multipart"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -249,11 +250,20 @@ func TestCreateSecurityProfileAsyncUploadedFiles(t *testing.T) {
 		t.Run(fmt.Sprintf("chain=%v", withChain), func(t *testing.T) {
 			now := time.Now()
 			cert, key := makeTestCertificate(t, now.Add(-time.Hour), now.Add(time.Hour))
-			expected := map[string][]byte{"profile.crt": cert, "profile.key": key}
+			// Upload names are "<slug>-<8 hex>" plus ".crt", "-chain.crt" or ".key",
+			// and all files of one profile share the same "<slug>-<8 hex>" base.
+			type expectedUpload struct {
+				pattern *regexp.Regexp
+				content []byte
+			}
+			expected := []expectedUpload{
+				{regexp.MustCompile(`^(profile-[0-9a-f]{8})\.crt$`), cert},
+				{regexp.MustCompile(`^(profile-[0-9a-f]{8})\.key$`), key},
+			}
 			files := map[string][]byte{"certificateFile": cert, "keyFile": key}
 			if withChain {
 				files["chainFile"] = []byte("certificate chain")
-				expected["profile-chain.crt"] = files["chainFile"]
+				expected = append(expected, expectedUpload{regexp.MustCompile(`^(profile-[0-9a-f]{8})-chain\.crt$`), files["chainFile"]})
 			}
 			var body bytes.Buffer
 			writer := multipart.NewWriter(&body)
@@ -317,10 +327,24 @@ func TestCreateSecurityProfileAsyncUploadedFiles(t *testing.T) {
 			if len(f5Repo.uploaded) != len(expected) {
 				t.Fatalf("uploaded %d files, want %d", len(f5Repo.uploaded), len(expected))
 			}
-			for name, content := range expected {
-				if !bytes.Equal(f5Repo.uploaded[name], content) {
-					t.Fatalf("uploaded file %s has unexpected contents", name)
+			bases := make(map[string]bool)
+			for _, want := range expected {
+				var matched []string
+				for name := range f5Repo.uploaded {
+					if want.pattern.MatchString(name) {
+						matched = append(matched, name)
+					}
 				}
+				if len(matched) != 1 {
+					t.Fatalf("want exactly one upload matching %s, got %v", want.pattern, matched)
+				}
+				if !bytes.Equal(f5Repo.uploaded[matched[0]], want.content) {
+					t.Fatalf("uploaded file %s has unexpected contents", matched[0])
+				}
+				bases[want.pattern.FindStringSubmatch(matched[0])[1]] = true
+			}
+			if len(bases) != 1 {
+				t.Fatalf("uploaded files do not share one name base: %v", bases)
 			}
 		})
 	}
