@@ -3,6 +3,7 @@ package wsredis
 import (
 	"encoding/json"
 	"log"
+	"sync"
 
 	// "time"
 
@@ -59,6 +60,10 @@ type Subscriber struct {
 	rmConnections  chan *ConnectionData
 
 	MsgHandlers []MsgHandler
+
+	// connHandlerOnce makes sure only one connHandler owns the connection list,
+	// no matter how often Run is restarted.
+	connHandlerOnce sync.Once
 }
 
 // NewSubscriber creates a receiver that will use the provided
@@ -83,6 +88,8 @@ func NewSubscriber(pool *redis.Pool, channel string, msgHandlers ...MsgHandler) 
 // Run receives pubsub messages from Redis after establishing a connection.
 // When a valid message is received it is broadcast to all connected websockets
 func (r *Subscriber) Run() error {
+	// Start before subscribing so Register/Unregister never block, even while Redis is down.
+	r.connHandlerOnce.Do(func() { go r.connHandler() })
 	conn := r.pool.Get()
 	defer conn.Close()
 	psc := redis.PubSubConn{Conn: conn}
@@ -90,7 +97,6 @@ func (r *Subscriber) Run() error {
 	if err != nil {
 		return errors.Wrap(err, "Error subscribing to redis channel")
 	}
-	go r.connHandler()
 	for {
 		switch v := psc.Receive().(type) {
 		case redis.Message:
