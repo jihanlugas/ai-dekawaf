@@ -2,12 +2,47 @@ package securityprofile
 
 import (
 	"ai-dekawaf/app/base"
+	"ai-dekawaf/constant"
 	"ai-dekawaf/model"
 	"ai-dekawaf/request"
+	"fmt"
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+// sortableColumns lists the columns a security profile page may be sorted by.
+var sortableColumns = map[string]bool{
+	"name":             true,
+	"description":      true,
+	"domain":           true,
+	"node":             true,
+	"pool":             true,
+	"destination":      true,
+	"enforcement_mode": true,
+	"bot_protection":   true,
+	"status":           true,
+	"created_at":       true,
+	"updated_at":       true,
+}
+
+// pageOrder returns the ORDER BY clause for a page request. An empty sortField
+// sorts by created_at; any other value must be listed in sortableColumns.
+// Only "asc" (any case) sorts ascending.
+func pageOrder(sortField, sortOrder string) (clause.OrderByColumn, error) {
+	column := "created_at"
+	if sortField != "" {
+		if !sortableColumns[sortField] {
+			return clause.OrderByColumn{}, fmt.Errorf("%w: %s", constant.ErrInvalidSortField, sortField)
+		}
+		column = sortField
+	}
+	return clause.OrderByColumn{
+		Column: clause.Column{Name: column},
+		Desc:   !strings.EqualFold(sortOrder, "asc"),
+	}, nil
+}
 
 type Repository interface {
 	Page(req request.PageSecurityProfile) (mSecurityProfiles []model.SecurityProfile, count int64, err error)
@@ -34,6 +69,11 @@ func (r *repository) Create(data model.SecurityProfile) error {
 }
 
 func (r *repository) Page(req request.PageSecurityProfile) (mSecurityProfiles []model.SecurityProfile, count int64, err error) {
+	order, err := pageOrder(req.SortField, req.SortOrder)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	query := r.db.Model(&model.SecurityProfile{})
 	if req.ProjectID != "" {
 		query = query.Where("project_id = ?", req.ProjectID)
@@ -73,18 +113,7 @@ func (r *repository) Page(req request.PageSecurityProfile) (mSecurityProfiles []
 		return nil, 0, err
 	}
 
-	sortField := "created_at"
-	sortOrder := "desc"
-
-	if req.SortField != "" {
-		sortField = req.SortField
-	}
-
-	if strings.EqualFold(req.SortOrder, "asc") {
-		sortOrder = "asc"
-	}
-
-	query = query.Order(sortField + " " + sortOrder)
+	query = query.Order(order)
 
 	query = query.Offset((req.Page - 1) * req.GetLimit()).Limit(req.GetLimit())
 	err = query.Find(&mSecurityProfiles).Error

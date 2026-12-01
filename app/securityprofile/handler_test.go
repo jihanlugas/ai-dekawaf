@@ -2,8 +2,10 @@ package securityprofile
 
 import (
 	"ai-dekawaf/constant"
+	"ai-dekawaf/model"
 	"ai-dekawaf/request"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -193,5 +195,36 @@ func TestUpdateCertificateMultipart(t *testing.T) {
 				t.Fatalf("id=%q request=%+v", u.id, u.req)
 			}
 		})
+	}
+}
+
+type pageUsecase struct {
+	Usecase
+	err error
+}
+
+func (u pageUsecase) PageSecurityProfile(_ *gin.Context, _ request.PageSecurityProfile) ([]model.SecurityProfile, int64, error) {
+	return nil, 0, u.err
+}
+
+func TestPageErrorStatus(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"success", nil, http.StatusOK},
+		{"invalid sort field", fmt.Errorf("%w: f5_key_path", constant.ErrInvalidSortField), http.StatusBadRequest},
+		{"other failure", errors.New("db down"), http.StatusInternalServerError},
+	}
+	for _, tc := range cases {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/security-profile?projectId=project&sortField=name", nil)
+		handler := NewHandler(pageUsecase{err: tc.err})
+		handler.Page(c)
+		if recorder.Code != tc.want {
+			t.Errorf("%s: status = %d, want %d (body %s)", tc.name, recorder.Code, tc.want, recorder.Body.String())
+		}
 	}
 }
