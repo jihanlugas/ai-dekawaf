@@ -239,7 +239,9 @@ func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecu
 	}
 	mNewSecurityProfile.F5PoolFullPath = resPool.FullPath
 
-	crtName := fmt.Sprintf("%s-%s.crt", helper.Slugify(req.Name), helper.GenerateRandomStringUUID8())
+	// One shared suffix so the cert, chain and key of a profile are recognisable as a set on F5.
+	name := fmt.Sprintf("%s-%s", helper.Slugify(req.Name), helper.GenerateRandomStringUUID8())
+	crtName := name + ".crt"
 	resUploadCert, err := helper.LogF5Request("UploadCert", func() (response.F5Upload, error) {
 		return u.f5Repo.Upload(c, crtName, req.CertificateFile)
 	})
@@ -259,7 +261,7 @@ func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecu
 	}
 	mNewSecurityProfile.F5CertificatePath = f5CommonPath(crtName)
 
-	chainName := fmt.Sprintf("%s-%s-chain.crt", helper.Slugify(req.Name), helper.GenerateRandomStringUUID8())
+	chainName := name + "-chain.crt"
 	if req.ChainFile != nil {
 		resUploadChain, err := helper.LogF5Request("UploadChain", func() (response.F5Upload, error) {
 			return u.f5Repo.Upload(c, chainName, req.ChainFile)
@@ -280,7 +282,7 @@ func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecu
 		mNewSecurityProfile.F5ChainPath = f5CommonPath(chainName)
 	}
 
-	keyName := fmt.Sprintf("%s-%s.key", helper.Slugify(req.Name), helper.GenerateRandomStringUUID8())
+	keyName := name + ".key"
 	resUploadKey, err := helper.LogF5Request("UploadKey", func() (response.F5Upload, error) {
 		return u.f5Repo.Upload(c, keyName, req.KeyFile)
 	})

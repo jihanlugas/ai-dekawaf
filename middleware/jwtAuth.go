@@ -13,7 +13,7 @@ import (
 	"ai-dekawaf/response"
 
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 const (
@@ -30,7 +30,7 @@ type bodyLogWriter struct {
 func AuthorizeJWT() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
-		fmt.Println("Authorization Header:", authHeader)
+		debugPrintAuthHeader(authHeader)
 		if authHeader == "" {
 			err := errors.New("Token not found.")
 			logger.Error(noAuthorizationHeaderFound, err)
@@ -87,13 +87,22 @@ func AuthorizeJWT() gin.HandlerFunc {
 	}
 }
 
+// debugPrintAuthHeader prints the Authorization header only in local development,
+// because it carries the full bearer token.
+func debugPrintAuthHeader(authHeader string) {
+	if os.Getenv("ENV") == "local" {
+		fmt.Println("Authorization Header:", authHeader)
+	}
+}
+
 func validateToken(token string) (*jwt.Token, error) {
+	// WithIssuedAt keeps v3 behaviour: tokens with an "iat" in the future are rejected.
 	return jwt.Parse(token, func(jwtT *jwt.Token) (any, error) {
 		if _, ok := jwtT.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("Unexpected signing method %v", jwtT.Header["alg"])
 		}
 		return []byte(os.Getenv("API_SECRET")), nil
-	})
+	}, jwt.WithIssuedAt())
 }
 
 // GetOrganizationID returns the organization ID from the gin context.
