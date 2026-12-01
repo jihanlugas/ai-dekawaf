@@ -30,7 +30,7 @@ type bodyLogWriter struct {
 func AuthorizeJWT() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
-		fmt.Println("Authorization Header:", authHeader)
+		debugPrintAuthHeader(authHeader)
 		if authHeader == "" {
 			err := errors.New("Token not found.")
 			logger.Error(noAuthorizationHeaderFound, err)
@@ -84,6 +84,14 @@ func AuthorizeJWT() gin.HandlerFunc {
 			response.ErrorAbort(c, http.StatusUnauthorized, "Not Valid Token or Token Expired", err, nil)
 			return
 		}
+	}
+}
+
+// debugPrintAuthHeader prints the Authorization header only in local development,
+// because it carries the full bearer token.
+func debugPrintAuthHeader(authHeader string) {
+	if os.Getenv("ENV") == "local" {
+		fmt.Println("Authorization Header:", authHeader)
 	}
 }
 
