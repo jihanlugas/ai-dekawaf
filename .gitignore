@@ -10,3 +10,7 @@ prompt
 coverage.out
 gosec-report.json
 .scannerwork/
+
+# Build output (go build)
+/dekawaf
+/ai-dekawaf
