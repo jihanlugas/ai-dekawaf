@@ -2,10 +2,14 @@ package securityprofile
 
 import (
 	"ai-dekawaf/constant"
+	"ai-dekawaf/model"
 	"ai-dekawaf/request"
 	"context"
 	"errors"
+	"reflect"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +17,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
+	"gorm.io/gorm/schema"
 )
 
 func TestPageOrder(t *testing.T) {
@@ -107,5 +112,43 @@ func TestPageRejectsUnknownSortFieldWithoutQuerying(t *testing.T) {
 	}
 	if len(capture.sql) != 0 {
 		t.Fatalf("queries = %q, want none", capture.sql)
+	}
+}
+
+// Every list filter must refer to a real column; a filter on a missing
+// column makes the query fail. All filter fields are set via reflection so
+// new filters are covered automatically.
+func TestPageFiltersUseExistingColumns(t *testing.T) {
+	r, capture := dryRunRepository(t)
+	req := request.PageSecurityProfile{}
+	value := reflect.ValueOf(&req).Elem()
+	for i := 0; i < value.NumField(); i++ {
+		field := value.Field(i)
+		switch {
+		case value.Type().Field(i).Anonymous:
+			continue // Paging: page, limit and sorting
+		case field.Kind() == reflect.String:
+			field.SetString("1")
+		case field.Type() == reflect.TypeOf((*bool)(nil)):
+			field.Set(reflect.ValueOf(new(bool)))
+		}
+	}
+
+	_, _, err := r.Page(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profileSchema, err := schema.Parse(&model.SecurityProfile{}, &sync.Map{}, r.db.NamingStrategy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns := regexp.MustCompile(`\b([a-z_]+) (?:=|ILIKE) `).FindAllStringSubmatch(capture.sql[0], -1)
+	if len(columns) == 0 {
+		t.Fatalf("no filter columns found in %s", capture.sql[0])
+	}
+	for _, m := range columns {
+		if _, ok := profileSchema.FieldsByDBName[m[1]]; !ok {
+			t.Errorf("filter uses column %q, which security_profiles does not have", m[1])
+		}
 	}
 }

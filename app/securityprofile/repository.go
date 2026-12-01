@@ -93,9 +93,6 @@ func (r *repository) Page(req request.PageSecurityProfile) (mSecurityProfiles []
 	if req.Pool != "" {
 		query = query.Where("pool ILIKE ?", "%"+req.Pool+"%")
 	}
-	if req.Port != "" {
-		query = query.Where("port = ?", req.Port)
-	}
 	if req.Destination != "" {
 		query = query.Where("destination ILIKE ?", "%"+req.Destination+"%")
 	}

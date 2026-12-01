@@ -10,7 +10,6 @@ type PageSecurityProfile struct {
 	Domain          string `json:"domain" form:"domain" query:"domain" search:"domain" validate:"specialchar"`
 	Node            string `json:"node" form:"node" query:"node" search:"node" validate:"omitempty,specialchar,lowercase"`
 	Pool            string `json:"pool" form:"pool" query:"pool" search:"pool" validate:"omitempty,specialchar,lowercase"`
-	Port            string `json:"port" form:"port" query:"port" validate:"omitempty,numeric"`
 	Destination     string `json:"destination" form:"destination" query:"destination" search:"destination" validate:"specialchar"`
 	EnforcementMode string `json:"enforcementMode" form:"enforcementMode" query:"enforcementMode" search:"enforcement_mode" validate:"omitempty,oneof=transparent blocking"`
 	BotProtection   *bool  `json:"botProtection" form:"botProtection" query:"botProtection"`
