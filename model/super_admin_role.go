@@ -46,8 +46,9 @@ func (d *AdminPrivileges) Scan(value interface{}) error {
 		return json.Unmarshal(v, &d)
 	case string:
 		return json.Unmarshal([]byte(v), &d)
+	default:
+		return errors.New("type assertion failed")
 	}
-	return errors.New("type assertion failed")
 }
 
 func (d AdminPrivileges) Value() (driver.Value, error) {
