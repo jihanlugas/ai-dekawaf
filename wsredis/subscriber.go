@@ -1,10 +1,11 @@
 package wsredis
 
 import (
+	"context"
 	"encoding/json"
 	"log"
-
-	// "time"
+	"sync"
+	"time"
 
 	"github.com/gomodule/redigo/redis"
 	"github.com/gorilla/websocket"
@@ -59,6 +60,10 @@ type Subscriber struct {
 	rmConnections  chan *ConnectionData
 
 	MsgHandlers []MsgHandler
+
+	// connHandlerOnce makes sure only one connHandler owns the connection list,
+	// no matter how often Run is restarted.
+	connHandlerOnce sync.Once
 }
 
 // NewSubscriber creates a receiver that will use the provided
@@ -83,6 +88,8 @@ func NewSubscriber(pool *redis.Pool, channel string, msgHandlers ...MsgHandler) 
 // Run receives pubsub messages from Redis after establishing a connection.
 // When a valid message is received it is broadcast to all connected websockets
 func (r *Subscriber) Run() error {
+	// Start before subscribing so Register/Unregister never block, even while Redis is down.
+	r.connHandlerOnce.Do(func() { go r.connHandler() })
 	conn := r.pool.Get()
 	defer conn.Close()
 	psc := redis.PubSubConn{Conn: conn}
@@ -90,7 +97,6 @@ func (r *Subscriber) Run() error {
 	if err != nil {
 		return errors.Wrap(err, "Error subscribing to redis channel")
 	}
-	go r.connHandler()
 	for {
 		switch v := psc.Receive().(type) {
 		case redis.Message:
@@ -107,6 +113,50 @@ func (r *Subscriber) Run() error {
 		default:
 			log.Println("Unknown redis receive during subscription")
 		}
+	}
+}
+
+const (
+	runRetryMinBackoff = time.Second
+	runRetryMaxBackoff = 30 * time.Second
+)
+
+// Overridden in tests.
+var (
+	runRetrySince = time.Since
+	runRetryWait  = func(ctx context.Context, d time.Duration) error {
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return nil
+		}
+	}
+)
+
+// RunWithRetry keeps Run going while Redis is unavailable, waiting with
+// exponential backoff (1s doubling up to 30s) between attempts. The backoff
+// resets after a run that stayed up longer than the maximum backoff. It
+// returns when Run returns nil or ctx is cancelled between attempts.
+func (r *Subscriber) RunWithRetry(ctx context.Context) {
+	backoff := runRetryMinBackoff
+	for {
+		started := time.Now()
+		err := r.Run()
+		if err == nil {
+			return
+		}
+		if runRetrySince(started) > runRetryMaxBackoff {
+			backoff = runRetryMinBackoff
+		}
+		log.Printf("redis subscriber on channel %q stopped: %v; retrying in %s", r.channel, err, backoff)
+		err = runRetryWait(ctx, backoff)
+		if err != nil {
+			return
+		}
+		backoff = min(backoff*2, runRetryMaxBackoff)
 	}
 }
 
