@@ -8,6 +8,7 @@ import (
 	"ai-dekawaf/request"
 	"ai-dekawaf/response"
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -85,6 +86,26 @@ func (u *usecase) deleteCertificateResources(c *gin.Context, profile model.Secur
 	return result
 }
 
+// uploadAndInstall uploads file to F5 as name and installs it with install,
+// logging the requests as "Upload<label>" and "Install<label>".
+func (u *usecase) uploadAndInstall(
+	c *gin.Context,
+	label, name string,
+	file *multipart.FileHeader,
+	install func(context.Context, request.F5Install) (response.F5Install, error),
+) error {
+	upload, err := helper.LogF5Request("Upload"+label, func() (response.F5Upload, error) {
+		return u.f5Repo.Upload(c, name, file)
+	})
+	if err != nil {
+		return err
+	}
+	_, err = helper.LogF5Request("Install"+label, func() (response.F5Install, error) {
+		return install(c, request.F5Install{Command: "install", Name: name, FromLocalFile: upload.LocalFilePath})
+	})
+	return err
+}
+
 func (u *usecase) updateF5Certificate(c *gin.Context, profile model.SecurityProfile, req request.UpdateSecurityProfileCertificate) (model.SecurityProfile, error) {
 	name := fmt.Sprintf("%s-%s", helper.Slugify(profile.Name), helper.GenerateRandomStringUUID8())
 	certName, keyName := name+".crt", name+".key"
@@ -93,38 +114,20 @@ func (u *usecase) updateF5Certificate(c *gin.Context, profile model.SecurityProf
 	fail := func(err error) (model.SecurityProfile, error) {
 		return profile, errors.Join(err, u.deleteCertificateResources(c, installed))
 	}
-	installCert := func(label, name string, file *multipart.FileHeader) error {
-		upload, err := helper.LogF5Request("Upload"+label, func() (response.F5Upload, error) {
-			return u.f5Repo.Upload(c, name, file)
-		})
-		if err != nil {
-			return err
-		}
-		_, err = helper.LogF5Request("Install"+label, func() (response.F5Install, error) {
-			return u.f5Repo.InstallCertOrChain(c, request.F5Install{Command: "install", Name: name, FromLocalFile: upload.LocalFilePath})
-		})
-		return err
-	}
-	if err := installCert("Cert", certName, req.CertificateFile); err != nil {
+	err := u.uploadAndInstall(c, "Cert", certName, req.CertificateFile, u.f5Repo.InstallCertOrChain)
+	if err != nil {
 		return fail(err)
 	}
 	installed.F5CertificatePath = f5CommonPath(certName)
 	if req.ChainFile != nil {
 		chainName = name + "-chain.crt"
-		if err := installCert("Chain", chainName, req.ChainFile); err != nil {
+		err = u.uploadAndInstall(c, "Chain", chainName, req.ChainFile, u.f5Repo.InstallCertOrChain)
+		if err != nil {
 			return fail(err)
 		}
 		installed.F5ChainPath = f5CommonPath(chainName)
 	}
-	upload, err := helper.LogF5Request("UploadKey", func() (response.F5Upload, error) {
-		return u.f5Repo.Upload(c, keyName, req.KeyFile)
-	})
-	if err != nil {
-		return fail(err)
-	}
-	_, err = helper.LogF5Request("InstallKey", func() (response.F5Install, error) {
-		return u.f5Repo.InstallKey(c, request.F5Install{Command: "install", Name: keyName, FromLocalFile: upload.LocalFilePath})
-	})
+	err = u.uploadAndInstall(c, "Key", keyName, req.KeyFile, u.f5Repo.InstallKey)
 	if err != nil {
 		return fail(err)
 	}
@@ -238,20 +241,7 @@ func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecu
 	// One shared suffix so the cert, chain and key of a profile are recognisable as a set on F5.
 	name := fmt.Sprintf("%s-%s", helper.Slugify(req.Name), helper.GenerateRandomStringUUID8())
 	crtName := name + ".crt"
-	resUploadCert, err := helper.LogF5Request("UploadCert", func() (response.F5Upload, error) {
-		return u.f5Repo.Upload(c, crtName, req.CertificateFile)
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-
-	_, err = helper.LogF5Request("InstallCert", func() (response.F5Install, error) {
-		return u.f5Repo.InstallCertOrChain(c, request.F5Install{
-			Command:       "install",
-			Name:          crtName,
-			FromLocalFile: resUploadCert.LocalFilePath,
-		})
-	})
+	err = u.uploadAndInstall(c, "Cert", crtName, req.CertificateFile, u.f5Repo.InstallCertOrChain)
 	if err != nil {
 		return mNewSecurityProfile, err
 	}
@@ -259,19 +249,7 @@ func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecu
 
 	chainName := name + "-chain.crt"
 	if req.ChainFile != nil {
-		resUploadChain, err := helper.LogF5Request("UploadChain", func() (response.F5Upload, error) {
-			return u.f5Repo.Upload(c, chainName, req.ChainFile)
-		})
-		if err != nil {
-			return mNewSecurityProfile, err
-		}
-		_, err = helper.LogF5Request("InstallChain", func() (response.F5Install, error) {
-			return u.f5Repo.InstallCertOrChain(c, request.F5Install{
-				Command:       "install",
-				Name:          chainName,
-				FromLocalFile: resUploadChain.LocalFilePath,
-			})
-		})
+		err = u.uploadAndInstall(c, "Chain", chainName, req.ChainFile, u.f5Repo.InstallCertOrChain)
 		if err != nil {
 			return mNewSecurityProfile, err
 		}
@@ -279,19 +257,7 @@ func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecu
 	}
 
 	keyName := name + ".key"
-	resUploadKey, err := helper.LogF5Request("UploadKey", func() (response.F5Upload, error) {
-		return u.f5Repo.Upload(c, keyName, req.KeyFile)
-	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
-	_, err = helper.LogF5Request("InstallKey", func() (response.F5Install, error) {
-		return u.f5Repo.InstallKey(c, request.F5Install{
-			Command:       "install",
-			Name:          keyName,
-			FromLocalFile: resUploadKey.LocalFilePath,
-		})
-	})
+	err = u.uploadAndInstall(c, "Key", keyName, req.KeyFile, u.f5Repo.InstallKey)
 	if err != nil {
 		return mNewSecurityProfile, err
 	}
