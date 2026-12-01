@@ -107,8 +107,8 @@ func (u *usecase) uploadAndInstall(
 }
 
 func (u *usecase) updateF5Certificate(c *gin.Context, profile model.SecurityProfile, req request.UpdateSecurityProfileCertificate) (model.SecurityProfile, error) {
-	name := fmt.Sprintf("%s-%s", helper.Slugify(profile.Name), helper.GenerateRandomStringUUID8())
-	certName, keyName := name+".crt", name+".key"
+	names := newCertificateNames(profile.Name)
+	certName, keyName := names.cert, names.key
 	chainName := ""
 	installed := model.SecurityProfile{}
 	fail := func(err error) (model.SecurityProfile, error) {
@@ -120,7 +120,7 @@ func (u *usecase) updateF5Certificate(c *gin.Context, profile model.SecurityProf
 	}
 	installed.F5CertificatePath = f5CommonPath(certName)
 	if req.ChainFile != nil {
-		chainName = name + "-chain.crt"
+		chainName = names.chain
 		err = u.uploadAndInstall(c, "Chain", chainName, req.ChainFile, u.f5Repo.InstallCertOrChain)
 		if err != nil {
 			return fail(err)
@@ -208,119 +208,180 @@ func (u *usecase) authorizeProject(c *gin.Context, projectID string, requireEdit
 	return nil
 }
 
-func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecurityProfile, mSecurityProfile model.SecurityProfile) (mNewSecurityProfile model.SecurityProfile, err error) {
-	mNewSecurityProfile = mSecurityProfile
-	resNode, err := helper.LogF5Request("CreateNode", func() (response.F5CreateNode, error) {
+// createF5SecurityProfile creates every F5 resource of a new security profile.
+// Each step records the paths it creates on the returned profile as soon as they
+// exist, so after a failure deleteF5SecurityProfile can still remove them.
+func (u *usecase) createF5SecurityProfile(
+	c *gin.Context, req request.CreateSecurityProfile, mSecurityProfile model.SecurityProfile,
+) (model.SecurityProfile, error) {
+	created := mSecurityProfile
+	err := u.createF5Pool(c, req, &created)
+	if err != nil {
+		return created, err
+	}
+	names := newCertificateNames(req.Name)
+	err = u.installF5Certificates(c, req, names, &created)
+	if err != nil {
+		return created, err
+	}
+	err = u.createF5ClientSSL(c, req, names, &created)
+	if err != nil {
+		return created, err
+	}
+	err = u.createF5VirtualServer(c, req, &created)
+	if err != nil {
+		return created, err
+	}
+	err = u.createF5Policy(c, req, &created)
+	if err != nil {
+		return created, err
+	}
+	if req.BotProtection {
+		err = u.attachF5BotDefense(c, created.F5VirtualServerFullPath)
+		if err != nil {
+			return created, err
+		}
+	}
+	return created, nil
+}
+
+// certificateNames are the F5 object names of one profile's certificate files.
+type certificateNames struct {
+	cert, chain, key string
+}
+
+// newCertificateNames gives the certificate, chain and key one shared random
+// suffix so they are recognisable as a set on F5.
+func newCertificateNames(profileName string) certificateNames {
+	base := fmt.Sprintf("%s-%s", helper.Slugify(profileName), helper.GenerateRandomStringUUID8())
+	return certificateNames{cert: base + ".crt", chain: base + "-chain.crt", key: base + ".key"}
+}
+
+// createF5Pool creates the node and a pool with that node as its member.
+func (u *usecase) createF5Pool(c *gin.Context, req request.CreateSecurityProfile, p *model.SecurityProfile) error {
+	node, err := helper.LogF5Request("CreateNode", func() (response.F5CreateNode, error) {
 		return u.f5Repo.CreateNode(c, request.F5CreateNode{
 			Name:    req.Node,
 			Address: helper.GetIP(c),
 		})
 	})
 	if err != nil {
-		return mNewSecurityProfile, err
+		return err
 	}
-	mNewSecurityProfile.F5NodeFullPath = resNode.FullPath
+	p.F5NodeFullPath = node.FullPath
 
-	resPool, err := helper.LogF5Request("CreatePool", func() (response.F5CreatePool, error) {
+	pool, err := helper.LogF5Request("CreatePool", func() (response.F5CreatePool, error) {
 		return u.f5Repo.CreatePool(c, request.F5CreatePool{
 			Name: req.Pool,
 			Members: []struct {
 				Name string `json:"name"`
 			}{
 				{
-					Name: fmt.Sprintf("%s:%s", resNode.FullPath, req.Port),
+					Name: fmt.Sprintf("%s:%s", node.FullPath, req.Port),
 				},
 			},
 		})
 	})
 	if err != nil {
-		return mNewSecurityProfile, err
+		return err
 	}
-	mNewSecurityProfile.F5PoolFullPath = resPool.FullPath
+	p.F5PoolFullPath = pool.FullPath
+	return nil
+}
 
-	// One shared suffix so the cert, chain and key of a profile are recognisable as a set on F5.
-	name := fmt.Sprintf("%s-%s", helper.Slugify(req.Name), helper.GenerateRandomStringUUID8())
-	crtName := name + ".crt"
-	err = u.uploadAndInstall(c, "Cert", crtName, req.CertificateFile, u.f5Repo.InstallCertOrChain)
+// installF5Certificates uploads and installs the certificate, the optional chain and the key.
+func (u *usecase) installF5Certificates(
+	c *gin.Context, req request.CreateSecurityProfile, names certificateNames, p *model.SecurityProfile,
+) error {
+	err := u.uploadAndInstall(c, "Cert", names.cert, req.CertificateFile, u.f5Repo.InstallCertOrChain)
 	if err != nil {
-		return mNewSecurityProfile, err
+		return err
 	}
-	mNewSecurityProfile.F5CertificatePath = f5CommonPath(crtName)
+	p.F5CertificatePath = f5CommonPath(names.cert)
 
-	chainName := name + "-chain.crt"
 	if req.ChainFile != nil {
-		err = u.uploadAndInstall(c, "Chain", chainName, req.ChainFile, u.f5Repo.InstallCertOrChain)
+		err = u.uploadAndInstall(c, "Chain", names.chain, req.ChainFile, u.f5Repo.InstallCertOrChain)
 		if err != nil {
-			return mNewSecurityProfile, err
+			return err
 		}
-		mNewSecurityProfile.F5ChainPath = f5CommonPath(chainName)
+		p.F5ChainPath = f5CommonPath(names.chain)
 	}
 
-	keyName := name + ".key"
-	err = u.uploadAndInstall(c, "Key", keyName, req.KeyFile, u.f5Repo.InstallKey)
+	err = u.uploadAndInstall(c, "Key", names.key, req.KeyFile, u.f5Repo.InstallKey)
 	if err != nil {
-		return mNewSecurityProfile, err
+		return err
 	}
-	mNewSecurityProfile.F5KeyPath = f5CommonPath(keyName)
+	p.F5KeyPath = f5CommonPath(names.key)
+	return nil
+}
 
-	CertKeyChain := []request.F5CertKeyChain{{
-		Name:  helper.Slugify(req.Name),
-		Cert:  crtName,
-		Key:   keyName,
-		Chain: chainName,
-	}}
-	if req.ChainFile == nil {
-		CertKeyChain[0].Chain = ""
+// createF5ClientSSL creates the client SSL profile for the installed certificate
+// and makes it the default SNI profile for the domain.
+func (u *usecase) createF5ClientSSL(
+	c *gin.Context, req request.CreateSecurityProfile, names certificateNames, p *model.SecurityProfile,
+) error {
+	entry := request.F5CertKeyChain{Name: helper.Slugify(req.Name), Cert: names.cert, Key: names.key}
+	if req.ChainFile != nil {
+		entry.Chain = names.chain
 	}
-	resCreateSslSecurityProfile, err := helper.LogF5Request("CreateSslSecurityProfile", func() (response.F5CreateSslSecurityProfile, error) {
+	ssl, err := helper.LogF5Request("CreateSslSecurityProfile", func() (response.F5CreateSslSecurityProfile, error) {
 		return u.f5Repo.CreateSslSecurityProfile(c, request.F5CreateSslSecurityProfile{
 			Name:         fmt.Sprintf("%s-client-ssl", helper.Slugify(req.Name)),
 			DefaultsFrom: "clientssl",
-			CertKeyChain: CertKeyChain,
+			CertKeyChain: []request.F5CertKeyChain{entry},
 		})
 	})
 	if err != nil {
-		return mNewSecurityProfile, err
+		return err
 	}
-	mNewSecurityProfile.F5ClientSSLFullPath = resCreateSslSecurityProfile.FullPath
+	p.F5ClientSSLFullPath = ssl.FullPath
 
 	_, err = helper.LogF5Request("ActiveSNI", func() (response.F5ActiveSNI, error) {
-		return u.f5Repo.ActiveSNI(c, resCreateSslSecurityProfile.FullPath, request.F5ActiveSNI{
+		return u.f5Repo.ActiveSNI(c, ssl.FullPath, request.F5ActiveSNI{
 			ServerName: req.Domain,
 			SniDefault: "true",
 		})
 	})
-	if err != nil {
-		return mNewSecurityProfile, err
-	}
+	return err
+}
 
-	resCreateVS, err := helper.LogF5Request("CreateVS", func() (response.F5VS, error) {
+// createF5VirtualServer creates the virtual server in front of the pool, using
+// the client SSL profile.
+func (u *usecase) createF5VirtualServer(
+	c *gin.Context, req request.CreateSecurityProfile, p *model.SecurityProfile,
+) error {
+	vs, err := helper.LogF5Request("CreateVS", func() (response.F5VS, error) {
 		return u.f5Repo.CreateVS(c, request.F5CreateVS{
 			Name:        fmt.Sprintf("%s-vs", helper.Slugify(req.Name)),
 			Partition:   "Common",
 			Destination: fmt.Sprintf("%s:%s", req.Destination, req.Port),
 			Mask:        "255.255.255.255",
 			IPProtocol:  "tcp",
-			Pool:        resPool.FullPath,
+			Pool:        p.F5PoolFullPath,
 			Profiles: []request.F5VSProfile{
 				{
 					Name:    "tcp",
 					Context: "all",
 				},
 				{
-					Name:    resCreateSslSecurityProfile.FullPath,
+					Name:    p.F5ClientSSLFullPath,
 					Context: "clientside",
 				},
 			},
 		})
 	})
 	if err != nil {
-		return mNewSecurityProfile, err
+		return err
 	}
-	mNewSecurityProfile.F5VirtualServerFullPath = resCreateVS.FullPath
+	p.F5VirtualServerFullPath = vs.FullPath
+	return nil
+}
 
+// createF5Policy creates the security policy, assigns it to the virtual server,
+// adds the server technologies and turns on automatic learning.
+func (u *usecase) createF5Policy(c *gin.Context, req request.CreateSecurityProfile, p *model.SecurityProfile) error {
 	if req.EnforcementMode != "blocking" && req.EnforcementMode != "transparent" {
-		return mNewSecurityProfile, fmt.Errorf("unsupported enforcement mode: %s", req.EnforcementMode)
+		return fmt.Errorf("unsupported enforcement mode: %s", req.EnforcementMode)
 	}
 	reqF5 := request.F5CreateSecurityPolicy{
 		Name:                 fmt.Sprintf("%s-policy", helper.Slugify(req.Name)),
@@ -331,75 +392,72 @@ func (u *usecase) createF5SecurityProfile(c *gin.Context, req request.CreateSecu
 		Active:               true,
 		PolicyBuilderEnabled: true,
 	}
-
-	resCreateSecurityPolicy, err := helper.LogF5Request("CreateSecurityPolicy", func() (response.F5CreateSecurityPolicy, error) {
+	policy, err := helper.LogF5Request("CreateSecurityPolicy", func() (response.F5CreateSecurityPolicy, error) {
 		return u.f5Repo.CreateSecurityPolicy(c, reqF5)
 	})
 	if err != nil {
-		return mNewSecurityProfile, err
+		return err
 	}
-	mNewSecurityProfile.F5PolicyFullPath = resCreateSecurityPolicy.FullPath
-	mNewSecurityProfile.F5PolicyID = resCreateSecurityPolicy.ID
+	p.F5PolicyFullPath = policy.FullPath
+	p.F5PolicyID = policy.ID
 
 	_, err = helper.LogF5Request("AssignSecurityPolicyToVS", func() (response.F5AssignSecurityPolicyToVS, error) {
-		return u.f5Repo.AssignSecurityPolicyToVS(c, resCreateSecurityPolicy.ID, request.F5AssignSecurityPolicyToVS{
+		return u.f5Repo.AssignSecurityPolicyToVS(c, policy.ID, request.F5AssignSecurityPolicyToVS{
 			VirtualServers: []string{
-				resCreateVS.FullPath,
+				p.F5VirtualServerFullPath,
 			},
 		})
 	})
 	if err != nil {
-		return mNewSecurityProfile, err
+		return err
 	}
 
 	for _, serverTecnology := range req.ServerTecnologies {
-		_, err = helper.LogF5Request(fmt.Sprintf("AssignServerTecnologyToSecurityPolicy-%s", serverTecnology), func() (response.F5AssignServerTecnologyToSecurityPolicy, error) {
-			return u.f5Repo.AssignServerTecnologyToSecurityPolicy(c, resCreateSecurityPolicy.ID, request.F5AssignServerTecnologyToSecurityPolicy{
+		label := fmt.Sprintf("AssignServerTecnologyToSecurityPolicy-%s", serverTecnology)
+		_, err = helper.LogF5Request(label, func() (response.F5AssignServerTecnologyToSecurityPolicy, error) {
+			reqTechnology := request.F5AssignServerTecnologyToSecurityPolicy{
 				ServerTechnologyReference: request.F5Link{
 					Link: serverTecnology,
 				},
-			})
+			}
+			return u.f5Repo.AssignServerTecnologyToSecurityPolicy(c, policy.ID, reqTechnology)
 		})
 		if err != nil {
-			return mNewSecurityProfile, err
+			return err
 		}
 	}
 
 	_, err = helper.LogF5Request("SetLearningModePolicy", func() (response.F5SetLearningModePolicy, error) {
-		return u.f5Repo.SetLearningModePolicy(c, resCreateSecurityPolicy.ID, request.F5SetLearningModePolicy{
+		return u.f5Repo.SetLearningModePolicy(c, policy.ID, request.F5SetLearningModePolicy{
 			LearningMode: "automatic",
 		})
 	})
+	return err
+}
+
+// attachF5BotDefense attaches the bot defense log profile and the bot defense
+// profile to the virtual server.
+func (u *usecase) attachF5BotDefense(c *gin.Context, virtualServerPath string) error {
+	reqAttachBotDefense := request.F5AttachBotDefenseandLogProfileToVS{
+		SecurityLogProfiles: []string{
+			"/Common/local-bot-defense",
+		},
+	}
+	attachLogProfile := func() (response.F5AttachBotDefenseandLogProfileToVS, error) {
+		return u.f5Repo.AttachBotDefenseandLogProfileToVS(c, virtualServerPath, reqAttachBotDefense)
+	}
+	_, err := helper.LogF5Request("AttachBotDefenseandLogProfileToVS", attachLogProfile)
 	if err != nil {
-		return mNewSecurityProfile, err
+		return err
 	}
 
-	if req.BotProtection {
-		reqAttachBotDefense := request.F5AttachBotDefenseandLogProfileToVS{
-			SecurityLogProfiles: []string{
-				"/Common/local-bot-defense",
-			},
-		}
-
-		_, err = helper.LogF5Request("AttachBotDefenseandLogProfileToVS", func() (response.F5AttachBotDefenseandLogProfileToVS, error) {
-			return u.f5Repo.AttachBotDefenseandLogProfileToVS(c, resCreateVS.FullPath, reqAttachBotDefense)
+	_, err = helper.LogF5Request("AttachBotDefenseProfileToVS", func() (response.F5VSProfile, error) {
+		return u.f5Repo.AttachBotDefenseToVSProfile(c, virtualServerPath, request.F5VSProfile{
+			Name:    "/Common/bot-defense",
+			Context: "all",
 		})
-		if err != nil {
-			return mNewSecurityProfile, err
-		}
-
-		_, err = helper.LogF5Request("AttachBotDefenseProfileToVS", func() (response.F5VSProfile, error) {
-			return u.f5Repo.AttachBotDefenseToVSProfile(c, resCreateVS.FullPath, request.F5VSProfile{
-				Name:    "/Common/bot-defense",
-				Context: "all",
-			})
-		})
-		if err != nil {
-			return mNewSecurityProfile, err
-		}
-	}
-
-	return mNewSecurityProfile, nil
+	})
+	return err
 }
 
 func f5CommonPath(name string) string {
