@@ -545,9 +545,8 @@ func (r *certificateF5Repo) DeleteCertOrChain(_ context.Context, path string) er
 	return nil
 }
 
-func (r *certificateF5Repo) DeleteKey(_ context.Context, path string) error {
-	r.deleted = append(r.deleted, path)
-	return nil
+func (r *certificateF5Repo) DeleteKey(ctx context.Context, path string) error {
+	return r.DeleteCertOrChain(ctx, path)
 }
 
 func TestUpdateF5Certificate(t *testing.T) {
