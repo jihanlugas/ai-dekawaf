@@ -102,18 +102,101 @@ func testFileHeaders(t *testing.T, cert, key []byte) (*multipart.FileHeader, *mu
 	return form.File["cert"][0], form.File["key"][0]
 }
 
+// multipartForm writes files into a multipart body and parses it back, so tests
+// get real *multipart.FileHeader values whose backing storage can be removed.
+func multipartForm(t *testing.T, files map[string][]byte) *multipart.Form {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for name, content := range files {
+		part, err := writer.CreateFormFile(name, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	form, err := multipart.NewReader(&body, writer.Boundary()).ReadForm(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = form.RemoveAll() })
+	return form
+}
+
+func awaitSavedProfile(t *testing.T, saved <-chan model.SecurityProfile) model.SecurityProfile {
+	t.Helper()
+	select {
+	case profile := <-saved:
+		return profile
+	case <-time.After(5 * time.Second):
+		t.Fatal("asynchronous operation did not finish")
+		return model.SecurityProfile{}
+	}
+}
+
+func assertCertificateReopenable(t *testing.T, header *multipart.FileHeader, want []byte) {
+	t.Helper()
+	file, err := header.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	content, err := io.ReadAll(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(content, want) {
+		t.Fatalf("certificate content changed: got %d bytes, want %d", len(content), len(want))
+	}
+}
+
+type certificateValidationCase struct {
+	name        string
+	cert, key   []byte
+	missingCert bool
+	valid       bool
+}
+
+// runCertificateValidationCase asserts that an invalid certificate pair is
+// rejected before the project is ever read, and that a valid one gets through.
+func runCertificateValidationCase(t *testing.T, tc certificateValidationCase) {
+	t.Helper()
+	certHeader, keyHeader := testFileHeaders(t, tc.cert, tc.key)
+	if tc.missingCert {
+		certHeader = nil
+	}
+	stop := errors.New("stop after validation")
+	projectRepo := &validationProjectRepo{getErr: stop}
+	u := &usecase{projectRepo: projectRepo, permissionUsecase: allowProjectPermission{}}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/", nil)
+	err := u.CreateSecurityProfile(c, request.CreateSecurityProfile{
+		ProjectID: "project", CertificateFile: certHeader, KeyFile: keyHeader,
+	})
+	if !tc.valid {
+		if !errors.Is(err, constant.ErrInvalidCertificate) || projectRepo.called {
+			t.Fatalf("invalid pair not rejected before creation: called=%v err=%v", projectRepo.called, err)
+		}
+		return
+	}
+	if !errors.Is(err, stop) || !projectRepo.called {
+		t.Fatalf("valid pair did not proceed: called=%v err=%v", projectRepo.called, err)
+	}
+	assertCertificateReopenable(t, certHeader, tc.cert)
+}
+
 func TestCreateSecurityProfileCertificateValidation(t *testing.T) {
 	now := time.Now()
 	cert, key := makeTestCertificate(t, now.Add(-time.Hour), now.Add(time.Hour))
 	_, otherKey := makeTestCertificate(t, now.Add(-time.Hour), now.Add(time.Hour))
 	expiredCert, expiredKey := makeTestCertificate(t, now.Add(-2*time.Hour), now.Add(-time.Hour))
 	futureCert, futureKey := makeTestCertificate(t, now.Add(time.Hour), now.Add(2*time.Hour))
-	tests := []struct {
-		name        string
-		cert, key   []byte
-		missingCert bool
-		valid       bool
-	}{
+	tests := []certificateValidationCase{
 		{name: "matching pair", cert: cert, key: key, valid: true},
 		{name: "malformed certificate", cert: []byte("invalid"), key: key},
 		{name: "malformed key", cert: cert, key: []byte("invalid")},
@@ -123,36 +206,7 @@ func TestCreateSecurityProfileCertificateValidation(t *testing.T) {
 		{name: "missing certificate", cert: cert, key: key, missingCert: true},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			certHeader, keyHeader := testFileHeaders(t, tt.cert, tt.key)
-			if tt.missingCert {
-				certHeader = nil
-			}
-			stop := errors.New("stop after validation")
-			projectRepo := &validationProjectRepo{getErr: stop}
-			u := &usecase{projectRepo: projectRepo, permissionUsecase: allowProjectPermission{}}
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Request = httptest.NewRequest("POST", "/", nil)
-			err := u.CreateSecurityProfile(c, request.CreateSecurityProfile{
-				ProjectID: "project", CertificateFile: certHeader, KeyFile: keyHeader,
-			})
-			if tt.valid {
-				if !errors.Is(err, stop) || !projectRepo.called {
-					t.Fatalf("valid pair did not proceed: called=%v err=%v", projectRepo.called, err)
-				}
-				file, err := certHeader.Open()
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer file.Close()
-				content, err := io.ReadAll(file)
-				if err != nil || !bytes.Equal(content, tt.cert) {
-					t.Fatalf("certificate cannot be reopened: %v", err)
-				}
-			} else if !errors.Is(err, constant.ErrInvalidCertificate) || projectRepo.called {
-				t.Fatalf("invalid pair not rejected before creation: called=%v err=%v", projectRepo.called, err)
-			}
-		})
+		t.Run(tt.name, func(t *testing.T) { runCertificateValidationCase(t, tt) })
 	}
 }
 
@@ -245,17 +299,51 @@ func TestCreateSecurityProfileCopyFailureDoesNotCreateProfile(t *testing.T) {
 	}
 }
 
+// expectedUpload is one file the usecase must upload to F5. Upload names are
+// "<slug>-<8 hex>" plus ".crt", "-chain.crt" or ".key", and all files of one
+// profile share the same "<slug>-<8 hex>" base, captured by the pattern group.
+type expectedUpload struct {
+	pattern *regexp.Regexp
+	content []byte
+}
+
+func matchF5UploadName(t *testing.T, uploaded map[string][]byte, pattern *regexp.Regexp) string {
+	t.Helper()
+	var matched []string
+	for name := range uploaded {
+		if pattern.MatchString(name) {
+			matched = append(matched, name)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("want exactly one upload matching %s, got %v", pattern, matched)
+	}
+	return matched[0]
+}
+
+func assertF5Uploads(t *testing.T, uploaded map[string][]byte, expected []expectedUpload) {
+	t.Helper()
+	if len(uploaded) != len(expected) {
+		t.Fatalf("uploaded %d files, want %d", len(uploaded), len(expected))
+	}
+	bases := make(map[string]bool)
+	for _, want := range expected {
+		name := matchF5UploadName(t, uploaded, want.pattern)
+		if !bytes.Equal(uploaded[name], want.content) {
+			t.Fatalf("uploaded file %s has unexpected contents", name)
+		}
+		bases[want.pattern.FindStringSubmatch(name)[1]] = true
+	}
+	if len(bases) != 1 {
+		t.Fatalf("uploaded files do not share one name base: %v", bases)
+	}
+}
+
 func TestCreateSecurityProfileAsyncUploadedFiles(t *testing.T) {
 	for _, withChain := range []bool{false, true} {
 		t.Run(fmt.Sprintf("chain=%v", withChain), func(t *testing.T) {
 			now := time.Now()
 			cert, key := makeTestCertificate(t, now.Add(-time.Hour), now.Add(time.Hour))
-			// Upload names are "<slug>-<8 hex>" plus ".crt", "-chain.crt" or ".key",
-			// and all files of one profile share the same "<slug>-<8 hex>" base.
-			type expectedUpload struct {
-				pattern *regexp.Regexp
-				content []byte
-			}
 			expected := []expectedUpload{
 				{regexp.MustCompile(`^(profile-[0-9a-f]{8})\.crt$`), cert},
 				{regexp.MustCompile(`^(profile-[0-9a-f]{8})\.key$`), key},
@@ -265,25 +353,7 @@ func TestCreateSecurityProfileAsyncUploadedFiles(t *testing.T) {
 				files["chainFile"] = []byte("certificate chain")
 				expected = append(expected, expectedUpload{regexp.MustCompile(`^(profile-[0-9a-f]{8})-chain\.crt$`), files["chainFile"]})
 			}
-			var body bytes.Buffer
-			writer := multipart.NewWriter(&body)
-			for name, content := range files {
-				part, err := writer.CreateFormFile(name, name)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := part.Write(content); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := writer.Close(); err != nil {
-				t.Fatal(err)
-			}
-			form, err := multipart.NewReader(&body, writer.Boundary()).ReadForm(0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = form.RemoveAll() })
+			form := multipartForm(t, files)
 			req := request.CreateSecurityProfile{
 				ProjectID: "project", Name: "profile", CertificateFile: form.File["certificateFile"][0], KeyFile: form.File["keyFile"][0],
 			}
@@ -314,38 +384,13 @@ func TestCreateSecurityProfileAsyncUploadedFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			close(gate)
-			select {
-			case <-profileRepo.saved:
-			case <-time.After(5 * time.Second):
-				t.Fatal("asynchronous create did not finish")
-			}
+			awaitSavedProfile(t, profileRepo.saved)
 			select {
 			case <-f5Repo.reached:
 			default:
 				t.Fatal("create did not reach client SSL after request cleanup")
 			}
-			if len(f5Repo.uploaded) != len(expected) {
-				t.Fatalf("uploaded %d files, want %d", len(f5Repo.uploaded), len(expected))
-			}
-			bases := make(map[string]bool)
-			for _, want := range expected {
-				var matched []string
-				for name := range f5Repo.uploaded {
-					if want.pattern.MatchString(name) {
-						matched = append(matched, name)
-					}
-				}
-				if len(matched) != 1 {
-					t.Fatalf("want exactly one upload matching %s, got %v", want.pattern, matched)
-				}
-				if !bytes.Equal(f5Repo.uploaded[matched[0]], want.content) {
-					t.Fatalf("uploaded file %s has unexpected contents", matched[0])
-				}
-				bases[want.pattern.FindStringSubmatch(matched[0])[1]] = true
-			}
-			if len(bases) != 1 {
-				t.Fatalf("uploaded files do not share one name base: %v", bases)
-			}
+			assertF5Uploads(t, f5Repo.uploaded, expected)
 		})
 	}
 }
@@ -423,6 +468,19 @@ func TestUpdateCertificateRejectsInvalidOrUnauthorized(t *testing.T) {
 	}
 }
 
+func assertUpdatedCertificate(t *testing.T, result model.SecurityProfile, wantStatus model.SecurityProfileStatus, failUpdate bool) {
+	t.Helper()
+	if result.Status != wantStatus {
+		t.Fatalf("status=%s, want %s", result.Status, wantStatus)
+	}
+	if failUpdate {
+		return
+	}
+	if result.F5CertificatePath == "" || result.F5KeyPath == "" || result.F5ChainPath != "" {
+		t.Fatalf("unexpected updated paths: %+v", result)
+	}
+}
+
 func TestUpdateSecurityProfileCertificateAsync(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
@@ -435,25 +493,7 @@ func TestUpdateSecurityProfileCertificateAsync(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			now := time.Now()
 			cert, key := makeTestCertificate(t, now.Add(-time.Hour), now.Add(time.Hour))
-			var body bytes.Buffer
-			writer := multipart.NewWriter(&body)
-			for name, contents := range map[string][]byte{"certificateFile": cert, "keyFile": key} {
-				part, err := writer.CreateFormFile(name, name)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := part.Write(contents); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := writer.Close(); err != nil {
-				t.Fatal(err)
-			}
-			form, err := multipart.NewReader(&body, writer.Boundary()).ReadForm(0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = form.RemoveAll() })
+			form := multipartForm(t, map[string][]byte{"certificateFile": cert, "keyFile": key})
 			profile := model.SecurityProfile{ID: "id", ProjectID: "project", Name: "profile", F5ClientSSLFullPath: "/Common/profile"}
 			profileRepo := &certificateProfileRepo{profile: profile, saved: make(chan model.SecurityProfile, 2)}
 			gate := make(chan struct{})
@@ -463,10 +503,10 @@ func TestUpdateSecurityProfileCertificateAsync(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			requestContext, cancel := context.WithCancel(context.Background())
 			c.Request = httptest.NewRequest("POST", "/", nil).WithContext(requestContext)
-			err = u.UpdateSecurityProfileCertificate(c, "id", request.UpdateSecurityProfileCertificate{
+			if err := u.UpdateSecurityProfileCertificate(c, "id", request.UpdateSecurityProfileCertificate{
 				CertificateFile: form.File["certificateFile"][0], KeyFile: form.File["keyFile"][0],
-			})
-			if err != nil {
+			}); err != nil {
+				cancel()
 				t.Fatal(err)
 			}
 			if pending := <-profileRepo.saved; pending.Status != model.SecurityProfileStatusPending {
@@ -477,17 +517,7 @@ func TestUpdateSecurityProfileCertificateAsync(t *testing.T) {
 				t.Fatal(err)
 			}
 			close(gate)
-			select {
-			case result := <-profileRepo.saved:
-				if result.Status != tt.wantStatus {
-					t.Fatalf("status=%s, want %s", result.Status, tt.wantStatus)
-				}
-				if !tt.failUpdate && (result.F5CertificatePath == "" || result.F5KeyPath == "" || result.F5ChainPath != "") {
-					t.Fatalf("unexpected updated paths: %+v", result)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("asynchronous update did not finish")
-			}
+			assertUpdatedCertificate(t, awaitSavedProfile(t, profileRepo.saved), tt.wantStatus, tt.failUpdate)
 		})
 	}
 }
@@ -549,43 +579,42 @@ func (r *certificateF5Repo) DeleteKey(ctx context.Context, path string) error {
 	return r.DeleteCertOrChain(ctx, path)
 }
 
+// runUpdateF5Certificate calls updateF5Certificate against repo and returns the
+// updated profile, the profile it started from, and the error.
+func runUpdateF5Certificate(t *testing.T, repo *certificateF5Repo, chain bool) (updated, old model.SecurityProfile, err error) {
+	t.Helper()
+	cert, key := testFileHeaders(t, []byte("cert"), []byte("key"))
+	req := request.UpdateSecurityProfileCertificate{CertificateFile: cert, KeyFile: key}
+	if chain {
+		req.ChainFile = cert
+	}
+	u := &usecase{f5Repo: repo}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/", nil)
+	old = model.SecurityProfile{Name: "test", F5ClientSSLFullPath: "/Common/test-ssl",
+		F5CertificatePath: "/Common/old.crt", F5KeyPath: "/Common/old.key", F5ChainPath: "/Common/old-chain.crt"}
+	updated, err = u.updateF5Certificate(c, old, req)
+	return updated, old, err
+}
+
+func assertF5ChainPath(t *testing.T, updated model.SecurityProfile, entry request.F5CertKeyChain, chain bool) {
+	t.Helper()
+	if chain {
+		if updated.F5ChainPath != f5CommonPath(entry.Chain) {
+			t.Fatalf("chain not updated: profile=%+v entry=%+v", updated, entry)
+		}
+		return
+	}
+	if entry.Chain != "" || updated.F5ChainPath != "" {
+		t.Fatalf("old chain not cleared: profile=%+v entry=%+v", updated, entry)
+	}
+}
+
 func TestUpdateF5Certificate(t *testing.T) {
-	for _, tt := range []struct {
-		name        string
-		chain       bool
-		failInstall bool
-		failUpdate  bool
-	}{
-		{name: "without chain"},
-		{name: "with chain", chain: true},
-		{name: "install failure cleans new certificate", failInstall: true},
-		{name: "patch failure retains resources", failUpdate: true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			cert, key := testFileHeaders(t, []byte("cert"), []byte("key"))
-			req := request.UpdateSecurityProfileCertificate{CertificateFile: cert, KeyFile: key}
-			if tt.chain {
-				req.ChainFile = cert
-			}
-			repo := &certificateF5Repo{failInstall: tt.failInstall, failUpdate: tt.failUpdate}
-			u := &usecase{f5Repo: repo}
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Request = httptest.NewRequest("POST", "/", nil)
-			old := model.SecurityProfile{Name: "test", F5ClientSSLFullPath: "/Common/test-ssl",
-				F5CertificatePath: "/Common/old.crt", F5KeyPath: "/Common/old.key", F5ChainPath: "/Common/old-chain.crt"}
-			updated, err := u.updateF5Certificate(c, old, req)
-			if tt.failInstall || tt.failUpdate {
-				if err == nil || updated.F5CertificatePath != old.F5CertificatePath {
-					t.Fatalf("failure: profile=%+v err=%v", updated, err)
-				}
-				if tt.failInstall && (len(repo.deleted) != 1 || !strings.HasSuffix(repo.deleted[0], ".crt")) {
-					t.Fatalf("installed certificate was not cleaned: %v", repo.deleted)
-				}
-				if tt.failUpdate && (len(repo.deleted) != 0 || !strings.Contains(err.Error(), "resources retained")) {
-					t.Fatalf("ambiguous patch must retain resources: deleted=%v err=%v", repo.deleted, err)
-				}
-				return
-			}
+	for _, chain := range []bool{false, true} {
+		t.Run(fmt.Sprintf("chain=%v", chain), func(t *testing.T) {
+			repo := &certificateF5Repo{}
+			updated, old, err := runUpdateF5Certificate(t, repo, chain)
 			if err != nil || repo.updatePath != old.F5ClientSSLFullPath || len(repo.update.CertKeyChain) != 1 {
 				t.Fatalf("update: profile=%+v request=%+v err=%v", updated, repo.update, err)
 			}
@@ -594,11 +623,31 @@ func TestUpdateF5Certificate(t *testing.T) {
 				updated.F5CertificatePath == old.F5CertificatePath {
 				t.Fatalf("incorrect paths: profile=%+v entry=%+v", updated, entry)
 			}
-			if tt.chain && updated.F5ChainPath != f5CommonPath(entry.Chain) {
-				t.Fatalf("chain not updated: profile=%+v entry=%+v", updated, entry)
+			assertF5ChainPath(t, updated, entry, chain)
+		})
+	}
+}
+
+func TestUpdateF5CertificateFailures(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		failInstall bool
+		failUpdate  bool
+	}{
+		{name: "install failure cleans new certificate", failInstall: true},
+		{name: "patch failure retains resources", failUpdate: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &certificateF5Repo{failInstall: tt.failInstall, failUpdate: tt.failUpdate}
+			updated, old, err := runUpdateF5Certificate(t, repo, false)
+			if err == nil || updated.F5CertificatePath != old.F5CertificatePath {
+				t.Fatalf("failure: profile=%+v err=%v", updated, err)
 			}
-			if !tt.chain && (entry.Chain != "" || updated.F5ChainPath != "") {
-				t.Fatalf("old chain not cleared: profile=%+v entry=%+v", updated, entry)
+			if tt.failInstall && (len(repo.deleted) != 1 || !strings.HasSuffix(repo.deleted[0], ".crt")) {
+				t.Fatalf("installed certificate was not cleaned: %v", repo.deleted)
+			}
+			if tt.failUpdate && (len(repo.deleted) != 0 || !strings.Contains(err.Error(), "resources retained")) {
+				t.Fatalf("ambiguous patch must retain resources: deleted=%v err=%v", repo.deleted, err)
 			}
 		})
 	}

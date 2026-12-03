@@ -44,15 +44,8 @@ func TestCreateCertificateValidationError(t *testing.T) {
 	}
 }
 
-func TestCreateMultipart(t *testing.T) {
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	fields := map[string][]string{
-		"projectId": {"project"}, "name": {"profile"}, "description": {"description"}, "domain": {"example.com"},
-		"node": {"node"}, "pool": {"pool"}, "port": {"443"}, "destination": {"192.0.2.1"},
-		"serverTechnologies": {"Flask", "Python"}, "enforcementMode": {"blocking"},
-		"botProtection": {"true"},
-	}
+func writeMultipartFields(t *testing.T, writer *multipart.Writer, fields map[string][]string) {
+	t.Helper()
 	for name, values := range fields {
 		for _, value := range values {
 			if err := writer.WriteField(name, value); err != nil {
@@ -60,7 +53,10 @@ func TestCreateMultipart(t *testing.T) {
 			}
 		}
 	}
-	files := map[string]string{"certificateFile": "certificate", "keyFile": "key", "chainFile": "chain"}
+}
+
+func writeMultipartFiles(t *testing.T, writer *multipart.Writer, files map[string]string) {
+	t.Helper()
 	for name, contents := range files {
 		part, err := writer.CreateFormFile(name, name+".pem")
 		if err != nil {
@@ -70,6 +66,60 @@ func TestCreateMultipart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func assertCreateScalars(t *testing.T, got request.CreateSecurityProfile) {
+	t.Helper()
+	for _, field := range []struct{ name, got, want string }{
+		{"projectId", got.ProjectID, "project"},
+		{"name", got.Name, "profile"},
+		{"description", got.Description, "description"},
+		{"domain", got.Domain, "example.com"},
+		{"node", got.Node, "node"},
+		{"pool", got.Pool, "pool"},
+		{"port", got.Port, "443"},
+		{"destination", got.Destination, "192.0.2.1"},
+		{"enforcementMode", got.EnforcementMode, "blocking"},
+	} {
+		if field.got != field.want {
+			t.Errorf("%s = %q, want %q", field.name, field.got, field.want)
+		}
+	}
+}
+
+func assertUploadedFile(t *testing.T, name string, header *multipart.FileHeader, want string) {
+	t.Helper()
+	if header == nil {
+		t.Fatalf("%s: missing file header", name)
+	}
+	if header.Filename != name+".pem" {
+		t.Errorf("%s: filename = %q, want %q", name, header.Filename, name+".pem")
+	}
+	file, err := header.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	content, err := io.ReadAll(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != want {
+		t.Errorf("%s: content = %q, want %q", name, content, want)
+	}
+}
+
+func TestCreateMultipart(t *testing.T) {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	writeMultipartFields(t, writer, map[string][]string{
+		"projectId": {"project"}, "name": {"profile"}, "description": {"description"}, "domain": {"example.com"},
+		"node": {"node"}, "pool": {"pool"}, "port": {"443"}, "destination": {"192.0.2.1"},
+		"serverTechnologies": {"Flask", "Python"}, "enforcementMode": {"blocking"},
+		"botProtection": {"true"},
+	})
+	files := map[string]string{"certificateFile": "certificate", "keyFile": "key", "chainFile": "chain"}
+	writeMultipartFiles(t, writer, files)
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -85,27 +135,17 @@ func TestCreateMultipart(t *testing.T) {
 		t.Fatalf("status = %d, usecase called = %v, response = %s", recorder.Code, u.called, recorder.Body.String())
 	}
 	got := u.req
-	if got.ProjectID != "project" || got.Name != "profile" || got.Description != "description" || got.Domain != "example.com" ||
-		got.Node != "node" || got.Pool != "pool" || got.Port != "443" || got.Destination != "192.0.2.1" ||
-		!reflect.DeepEqual(got.ServerTecnologies, []string{"Flask", "Python"}) ||
-		got.EnforcementMode != "blocking" || !got.BotProtection {
-		t.Fatalf("unexpected request: %+v", got)
+	assertCreateScalars(t, got)
+	if !reflect.DeepEqual(got.ServerTecnologies, []string{"Flask", "Python"}) {
+		t.Errorf("serverTechnologies = %v, want [Flask Python]", got.ServerTecnologies)
+	}
+	if !got.BotProtection {
+		t.Error("botProtection = false, want true")
 	}
 	for name, header := range map[string]*multipart.FileHeader{
 		"certificateFile": got.CertificateFile, "keyFile": got.KeyFile, "chainFile": got.ChainFile,
 	} {
-		if header == nil || header.Filename != name+".pem" {
-			t.Fatalf("%s: unexpected file header: %+v", name, header)
-		}
-		file, err := header.Open()
-		if err != nil {
-			t.Fatal(err)
-		}
-		content, err := io.ReadAll(file)
-		file.Close()
-		if err != nil || string(content) != files[name] {
-			t.Fatalf("%s: content = %q, error = %v", name, content, err)
-		}
+		assertUploadedFile(t, name, header, files[name])
 	}
 }
 
@@ -151,6 +191,29 @@ func (u *captureCertificateUpdate) UpdateSecurityProfileCertificate(_ *gin.Conte
 	return u.err
 }
 
+func certificateUpdateBody(t *testing.T, includeKey bool) (*bytes.Buffer, string) {
+	t.Helper()
+	names := []string{"certificateFile"}
+	if includeKey {
+		names = append(names, "keyFile")
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for _, name := range names {
+		part, err := writer.CreateFormFile(name, name+".pem")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(part, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return &body, writer.FormDataContentType()
+}
+
 func TestUpdateCertificateMultipart(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
@@ -164,29 +227,13 @@ func TestUpdateCertificateMultipart(t *testing.T) {
 		{"invalid certificate", true, constant.ErrInvalidCertificate, http.StatusBadRequest, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			var body bytes.Buffer
-			writer := multipart.NewWriter(&body)
-			for _, name := range []string{"certificateFile", "keyFile"} {
-				if name == "keyFile" && !tt.includeKey {
-					continue
-				}
-				part, err := writer.CreateFormFile(name, name+".pem")
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := io.WriteString(part, name); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := writer.Close(); err != nil {
-				t.Fatal(err)
-			}
+			body, contentType := certificateUpdateBody(t, tt.includeKey)
 			u := &captureCertificateUpdate{err: tt.err}
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
 			c.Params = gin.Params{{Key: "id", Value: "profile-id"}}
-			c.Request = httptest.NewRequest(http.MethodPost, "/security-profile/profile-id/certificate", &body)
-			c.Request.Header.Set("Content-Type", writer.FormDataContentType())
+			c.Request = httptest.NewRequest(http.MethodPost, "/security-profile/profile-id/certificate", body)
+			c.Request.Header.Set("Content-Type", contentType)
 			(&Handler{Usecase: u}).UpdateCertificate(c)
 			if recorder.Code != tt.wantStatus || u.called != tt.wantCalled {
 				t.Fatalf("status=%d called=%v body=%s", recorder.Code, u.called, recorder.Body.String())

@@ -55,38 +55,48 @@ func TestUpdateSslSecurityProfile(t *testing.T) {
 	}
 }
 
-func TestVirtualServerOperations(t *testing.T) {
-	const virtualPath = "/mgmt/tm/ltm/virtual"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-F5-Auth-Token") != "test-token" {
-			t.Errorf("missing authentication header")
-		}
+func assertCreateVSRequest(t *testing.T, body request.F5CreateVS) {
+	t.Helper()
+	if body.Name != "test-vs" || body.Partition != "Common" || body.Destination != "/Common/192.0.2.1:443" ||
+		body.Mask != "255.255.255.255" || body.IPProtocol != "tcp" || body.Pool != "/Common/pool" ||
+		len(body.Profiles) != 1 || body.Profiles[0].Name != "client-ssl" || body.Profiles[0].Context != "clientside" {
+		t.Errorf("unexpected create request: %+v", body)
+	}
+}
 
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == virtualPath:
-			var body request.F5CreateVS
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Errorf("decode create request: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			if body.Name != "test-vs" || body.Partition != "Common" || body.Destination != "/Common/192.0.2.1:443" ||
-				body.Mask != "255.255.255.255" || body.IPProtocol != "tcp" || body.Pool != "/Common/pool" ||
-				len(body.Profiles) != 1 || body.Profiles[0].Name != "client-ssl" || body.Profiles[0].Context != "clientside" {
-				t.Errorf("unexpected create request: %+v", body)
-			}
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"name":"test-vs","enabled":true,"poolReference":{"link":"pool"},"profilesReference":{"link":"profiles","isSubcollection":true}}`))
-		case r.Method == http.MethodGet && r.URL.Path == virtualPath:
-			_, _ = w.Write([]byte(`{"kind":"collection","selfLink":"list","items":[{"name":"test-vs","rules":["rule"],"securityLogProfilesReference":[{"link":"log"}]}]}`))
-		case r.Method == http.MethodGet && r.URL.Path == virtualPath+"/~Common~test-vs":
-			_, _ = w.Write([]byte(`{"name":"test-vs","destination":"/Common/192.0.2.1:443"}`))
-		case r.Method == http.MethodGet && r.URL.Path == virtualPath+"/~Common~test-vs/profiles":
-			_, _ = w.Write([]byte(`{"kind":"profiles","selfLink":"profile-list","items":[{"name":"client-ssl","context":"clientside"},{"name":"tcp","context":"all"}]}`))
-		default:
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.EscapedPath())
-			w.WriteHeader(http.StatusNotFound)
+func serveVirtualServer(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	const virtualPath = "/mgmt/tm/ltm/virtual"
+	if r.Header.Get("X-F5-Auth-Token") != "test-token" {
+		t.Errorf("missing authentication header")
+	}
+
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == virtualPath:
+		var body request.F5CreateVS
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode create request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
 		}
+		assertCreateVSRequest(t, body)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"name":"test-vs","enabled":true,"poolReference":{"link":"pool"},"profilesReference":{"link":"profiles","isSubcollection":true}}`))
+	case r.Method == http.MethodGet && r.URL.Path == virtualPath:
+		_, _ = w.Write([]byte(`{"kind":"collection","selfLink":"list","items":[{"name":"test-vs","rules":["rule"],"securityLogProfilesReference":[{"link":"log"}]}]}`))
+	case r.Method == http.MethodGet && r.URL.Path == virtualPath+"/~Common~test-vs":
+		_, _ = w.Write([]byte(`{"name":"test-vs","destination":"/Common/192.0.2.1:443"}`))
+	case r.Method == http.MethodGet && r.URL.Path == virtualPath+"/~Common~test-vs/profiles":
+		_, _ = w.Write([]byte(`{"kind":"profiles","selfLink":"profile-list","items":[{"name":"client-ssl","context":"clientside"},{"name":"tcp","context":"all"}]}`))
+	default:
+		t.Errorf("unexpected request: %s %s", r.Method, r.URL.EscapedPath())
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func TestVirtualServerOperations(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serveVirtualServer(t, w, r)
 	}))
 	defer server.Close()
 	t.Setenv("F5_URL", server.URL)
@@ -330,42 +340,52 @@ func TestCreateNodeResponseHandling(t *testing.T) {
 	}
 }
 
-func TestPoolMemberAndSecurityPolicy(t *testing.T) {
+func assertCreatePolicyRequest(t *testing.T, body map[string]any) {
+	t.Helper()
+	expected := map[string]any{
+		"name": "policy", "applicationLanguage": "auto-detect", "enforcementMode": "blocking",
+		"caseInsensitive": false, "protocolIndependent": false, "active": true, "policyBuilderEnabled": true,
+	}
+	if len(body) != len(expected) {
+		t.Errorf("unexpected policy request fields: %v", body)
+	}
+	for key, value := range expected {
+		if got, ok := body[key]; !ok || got != value {
+			t.Errorf("policy request %s = %v, want %v", key, got, value)
+		}
+	}
+}
+
+func servePoolMemberAndSecurityPolicy(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
 	const memberJSON = `{"kind":"member","name":"node:443","partition":"Common","fullPath":"/Common/node:443","generation":123,"selfLink":"member-link","address":"192.0.2.1","connectionLimit":0,"dynamicRatio":1,"ephemeral":"false","fqdn":{"autopopulate":"disabled"},"inheritProfile":"enabled","logging":"disabled","monitor":"default","priorityGroup":0,"rateLimit":"disabled","ratio":1,"session":"user-enabled","state":"unchecked"}`
+	if r.Header.Get("X-F5-Auth-Token") != "test-token" || r.Header.Get("Content-Type") != "application/json" {
+		t.Errorf("missing F5 request headers")
+	}
+	switch {
+	case r.Method == http.MethodGet && r.URL.EscapedPath() == "/mgmt/tm/ltm/pool/~Common~pool~name/members/~Common~node:443":
+		_, _ = w.Write([]byte(memberJSON))
+	case r.Method == http.MethodGet && r.URL.EscapedPath() == "/mgmt/tm/ltm/pool/~Common~pool~name/members":
+		_, _ = w.Write([]byte(`{"kind":"members","selfLink":"list-link","items":[` + memberJSON + `]}`))
+	case r.Method == http.MethodPost && r.URL.Path == "/mgmt/tm/asm/policies":
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode policy request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		assertCreatePolicyRequest(t, body)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"policy-id","name":"policy","active":true,"lastUpdateMicros":1794899852000000,"signatureRequirementReference":{"link":"signatures","isSubCollection":true},"templateReference":{"link":"template","title":"Fundamental"}}`))
+	default:
+		t.Errorf("unexpected request: %s %s", r.Method, r.URL.EscapedPath())
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func TestPoolMemberAndSecurityPolicy(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-F5-Auth-Token") != "test-token" || r.Header.Get("Content-Type") != "application/json" {
-			t.Errorf("missing F5 request headers")
-		}
-		switch {
-		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/mgmt/tm/ltm/pool/~Common~pool~name/members/~Common~node:443":
-			_, _ = w.Write([]byte(memberJSON))
-		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/mgmt/tm/ltm/pool/~Common~pool~name/members":
-			_, _ = w.Write([]byte(`{"kind":"members","selfLink":"list-link","items":[` + memberJSON + `]}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/mgmt/tm/asm/policies":
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Errorf("decode policy request: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			expected := map[string]any{
-				"name": "policy", "applicationLanguage": "auto-detect", "enforcementMode": "blocking",
-				"caseInsensitive": false, "protocolIndependent": false, "active": true, "policyBuilderEnabled": true,
-			}
-			if len(body) != len(expected) {
-				t.Errorf("unexpected policy request fields: %v", body)
-			}
-			for key, value := range expected {
-				if got, ok := body[key]; !ok || got != value {
-					t.Errorf("policy request %s = %v, want %v", key, got, value)
-				}
-			}
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"id":"policy-id","name":"policy","active":true,"lastUpdateMicros":1794899852000000,"signatureRequirementReference":{"link":"signatures","isSubCollection":true},"templateReference":{"link":"template","title":"Fundamental"}}`))
-		default:
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.EscapedPath())
-			w.WriteHeader(http.StatusNotFound)
-		}
+		servePoolMemberAndSecurityPolicy(t, w, r)
 	}))
 	defer server.Close()
 	t.Setenv("F5_URL", server.URL)
@@ -416,32 +436,27 @@ func TestPoolMemberAndSecurityPolicyErrors(t *testing.T) {
 	}
 }
 
-func TestSecurityPolicyAndServerTechnologyLists(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.Header.Get("X-F5-Auth-Token") != "test-token" || r.Header.Get("Content-Type") != "application/json" {
-			t.Errorf("unexpected request method or headers: %s", r.Method)
-		}
-		switch r.URL.EscapedPath() {
-		case "/mgmt/tm/asm/policies":
-			_, _ = w.Write([]byte(`{"kind":"policies","selfLink":"policies-link","totalItems":2,"items":[{"name":"policy-1","id":"id-1","active":true,"lastUpdateMicros":1.794899924e+15,"virtualServers":["/Common/vs"],"manualVirtualServers":[],"subPath":"/Common","signatureRequirementReference":{"link":"signatures","isSubCollection":true}},{"name":"policy-2","lastUpdateMicros":1793801960000000,"virtualServers":[],"manualVirtualServers":["/Common/manual"]}]}`))
-		case "/mgmt/tm/asm/server-technologies":
-			_, _ = w.Write([]byte(`{"kind":"technologies","selfLink":"technology-link","totalItems":1,"items":[{"serverTechnologyDisplayName":"Flask","serverTechnologyName":"Flask","logoFileName":"flask.png","lastUpdateMicros":1784098296000000,"description":"framework","kind":"technology","selfLink":"flask-link","serverTechnologyReferences":[{"link":"python-link","serverTechnologyName":"Python"}],"id":"flask-id","isLearnable":true,"hasDeceptionResponses":false}]}`))
-		case "/mgmt/tm/asm/policies/policy%2Fid/server-technologies":
-			_, _ = w.Write([]byte(`{"kind":"policy-technologies","selfLink":"policy-link","totalItems":1,"items":[{"kind":"policy-technology","selfLink":"entry-link","id":"entry-id","lastUpdateMicros":1793096222000000,"serverTechnologyReference":{"link":"flask-link","serverTechnologyName":"Flask"}}]}`))
-		default:
-			t.Errorf("unexpected request path: %s", r.URL.EscapedPath())
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer server.Close()
-	t.Setenv("F5_URL", server.URL)
-	oldToken := Token
-	Token = "test-token"
-	t.Cleanup(func() { Token = oldToken })
-	repo := NewRepository()
-	ctx := context.Background()
+func serveSecurityPolicyAndTechnologyLists(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	if r.Method != http.MethodGet || r.Header.Get("X-F5-Auth-Token") != "test-token" || r.Header.Get("Content-Type") != "application/json" {
+		t.Errorf("unexpected request method or headers: %s", r.Method)
+	}
+	switch r.URL.EscapedPath() {
+	case "/mgmt/tm/asm/policies":
+		_, _ = w.Write([]byte(`{"kind":"policies","selfLink":"policies-link","totalItems":2,"items":[{"name":"policy-1","id":"id-1","active":true,"lastUpdateMicros":1.794899924e+15,"virtualServers":["/Common/vs"],"manualVirtualServers":[],"subPath":"/Common","signatureRequirementReference":{"link":"signatures","isSubCollection":true}},{"name":"policy-2","lastUpdateMicros":1793801960000000,"virtualServers":[],"manualVirtualServers":["/Common/manual"]}]}`))
+	case "/mgmt/tm/asm/server-technologies":
+		_, _ = w.Write([]byte(`{"kind":"technologies","selfLink":"technology-link","totalItems":1,"items":[{"serverTechnologyDisplayName":"Flask","serverTechnologyName":"Flask","logoFileName":"flask.png","lastUpdateMicros":1784098296000000,"description":"framework","kind":"technology","selfLink":"flask-link","serverTechnologyReferences":[{"link":"python-link","serverTechnologyName":"Python"}],"id":"flask-id","isLearnable":true,"hasDeceptionResponses":false}]}`))
+	case "/mgmt/tm/asm/policies/policy%2Fid/server-technologies":
+		_, _ = w.Write([]byte(`{"kind":"policy-technologies","selfLink":"policy-link","totalItems":1,"items":[{"kind":"policy-technology","selfLink":"entry-link","id":"entry-id","lastUpdateMicros":1793096222000000,"serverTechnologyReference":{"link":"flask-link","serverTechnologyName":"Flask"}}]}`))
+	default:
+		t.Errorf("unexpected request path: %s", r.URL.EscapedPath())
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
 
-	policies, err := repo.ListSecurityPolicy(ctx)
+func checkSecurityPolicyList(t *testing.T, repo Repository) {
+	t.Helper()
+	policies, err := repo.ListSecurityPolicy(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,8 +472,11 @@ func TestSecurityPolicyAndServerTechnologyLists(t *testing.T) {
 	if policies.Items[1].LastUpdateMicros.String() != "1793801960000000" || policies.Items[1].VirtualServers == nil || len(policies.Items[1].ManualVirtualServers) != 1 {
 		t.Fatalf("unexpected second policy: %+v", policies.Items[1])
 	}
+}
 
-	technologies, err := repo.ListServerTecnology(ctx)
+func checkServerTechnologyList(t *testing.T, repo Repository) {
+	t.Helper()
+	technologies, err := repo.ListServerTecnology(context.Background())
 	if err != nil || technologies.Kind != "technologies" || technologies.SelfLink != "technology-link" || technologies.TotalItems != 1 || len(technologies.Items) != 1 {
 		t.Fatalf("technology list: %+v, %v", technologies, err)
 	}
@@ -467,7 +485,11 @@ func TestSecurityPolicyAndServerTechnologyLists(t *testing.T) {
 		!technology.IsLearnable || len(technology.ServerTechnologyReferences) != 1 || technology.ServerTechnologyReferences[0].ServerTechnologyName != "Python" {
 		t.Fatalf("unexpected technology: %+v", technology)
 	}
-	policyTechnologies, err := repo.ListServerTecnologyInPolicy(ctx, "policy/id")
+}
+
+func checkPolicyServerTechnologyList(t *testing.T, repo Repository) {
+	t.Helper()
+	policyTechnologies, err := repo.ListServerTecnologyInPolicy(context.Background(), "policy/id")
 	if err != nil || policyTechnologies.Kind != "policy-technologies" || policyTechnologies.SelfLink != "policy-link" || policyTechnologies.TotalItems != 1 || len(policyTechnologies.Items) != 1 {
 		t.Fatalf("policy technology list: %+v, %v", policyTechnologies, err)
 	}
@@ -475,6 +497,22 @@ func TestSecurityPolicyAndServerTechnologyLists(t *testing.T) {
 	if entry.ID != "entry-id" || entry.LastUpdateMicros.String() != "1793096222000000" || entry.ServerTechnologyReference.Link != "flask-link" || entry.ServerTechnologyReference.ServerTechnologyName != "Flask" {
 		t.Fatalf("unexpected policy technology: %+v", entry)
 	}
+}
+
+func TestSecurityPolicyAndServerTechnologyLists(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serveSecurityPolicyAndTechnologyLists(t, w, r)
+	}))
+	defer server.Close()
+	t.Setenv("F5_URL", server.URL)
+	oldToken := Token
+	Token = "test-token"
+	t.Cleanup(func() { Token = oldToken })
+	repo := NewRepository()
+
+	checkSecurityPolicyList(t, repo)
+	checkServerTechnologyList(t, repo)
+	checkPolicyServerTechnologyList(t, repo)
 }
 
 func TestSecurityPolicyAndServerTechnologyListErrors(t *testing.T) {
