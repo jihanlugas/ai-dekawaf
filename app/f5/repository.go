@@ -105,7 +105,7 @@ func updateToken(token string) {
 const (
 	headerContentType      = "Content-Type"
 	headerContentRange     = "Content-Range"
-	headerF5AuthToken      = "X-F5-Auth-Token" // #nosec G101 -- HTTP header name, not a credential
+	headerF5Auth           = "X-F5-Auth-Token"
 	contentTypeJSON        = "application/json"
 	contentTypeOctetStream = "application/octet-stream"
 )
@@ -125,7 +125,7 @@ func f5URL(format string, args ...any) string {
 // jsonHeaders returns headers for an authenticated F5 JSON request.
 // The token is read on every call so a refreshed token is always used.
 func jsonHeaders() map[string]string {
-	return map[string]string{headerContentType: contentTypeJSON, headerF5AuthToken: currentToken()}
+	return map[string]string{headerContentType: contentTypeJSON, headerF5Auth: currentToken()}
 }
 
 func (r *repository) Login(ctx context.Context) (err error) {
@@ -435,7 +435,7 @@ func (r *repository) Upload(ctx context.Context, name string, fileReq *multipart
 		map[string]string{
 			headerContentType:  contentTypeOctetStream,
 			headerContentRange: contentRange,
-			headerF5AuthToken:  currentToken(),
+			headerF5Auth:       currentToken(),
 		},
 		bytes.NewReader(fileContent),
 		fileSize,

@@ -672,8 +672,8 @@ func TestJSONHeadersUsesCurrentToken(t *testing.T) {
 	updateToken("refreshed")
 	refreshed := jsonHeaders()
 
-	if first[headerF5AuthToken] != "first" || refreshed[headerF5AuthToken] != "refreshed" {
-		t.Fatalf("token headers = %q, %q; want first, refreshed", first[headerF5AuthToken], refreshed[headerF5AuthToken])
+	if first[headerF5Auth] != "first" || refreshed[headerF5Auth] != "refreshed" {
+		t.Fatalf("token headers = %q, %q; want first, refreshed", first[headerF5Auth], refreshed[headerF5Auth])
 	}
 	if refreshed[headerContentType] != contentTypeJSON {
 		t.Fatalf("Content-Type = %q, want %q", refreshed[headerContentType], contentTypeJSON)
