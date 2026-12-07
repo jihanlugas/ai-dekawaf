@@ -31,6 +31,7 @@ func TestPageOrder(t *testing.T) {
 		{field: "name", order: "ASC", wantColumn: "name", wantDesc: false},
 		{field: "created_at", order: "sideways", wantColumn: "created_at", wantDesc: true},
 		{field: "enforcement_mode", order: "desc", wantColumn: "enforcement_mode", wantDesc: true},
+		{field: "address", order: "asc", wantColumn: "address", wantDesc: false},
 		{field: "f5_key_path", wantErr: true},
 		{field: "name desc", wantErr: true},
 		{field: "id --", wantErr: true},

@@ -262,7 +262,7 @@ func (u *usecase) createF5Pool(c *gin.Context, req request.CreateSecurityProfile
 	node, err := helper.LogF5Request("CreateNode", func() (response.F5CreateNode, error) {
 		return u.f5Repo.CreateNode(c, request.F5CreateNode{
 			Name:    req.Node,
-			Address: helper.GetIP(c),
+			Address: req.Address,
 		})
 	})
 	if err != nil {

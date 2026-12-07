@@ -115,6 +115,7 @@ func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecuri
 		Description:     req.Description,
 		Domain:          req.Domain,
 		Node:            req.Node,
+		Address:         req.Address,
 		Pool:            req.Pool,
 		Destination:     req.Destination,
 		EnforcementMode: req.EnforcementMode,

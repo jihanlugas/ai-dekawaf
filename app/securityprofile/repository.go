@@ -18,6 +18,7 @@ var sortableColumns = map[string]bool{
 	"description":      true,
 	"domain":           true,
 	"node":             true,
+	"address":          true,
 	"pool":             true,
 	"destination":      true,
 	"enforcement_mode": true,
@@ -89,6 +90,9 @@ func (r *repository) Page(req request.PageSecurityProfile) (mSecurityProfiles []
 	}
 	if req.Node != "" {
 		query = query.Where("node ILIKE ?", "%"+req.Node+"%")
+	}
+	if req.Address != "" {
+		query = query.Where("address ILIKE ?", "%"+req.Address+"%")
 	}
 	if req.Pool != "" {
 		query = query.Where("pool ILIKE ?", "%"+req.Pool+"%")
