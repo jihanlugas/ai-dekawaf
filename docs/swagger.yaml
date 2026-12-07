@@ -24,9 +24,6 @@ paths:
       description: Get security profiles
       parameters:
       - in: query
-        name: address
-        type: string
-      - in: query
         name: botProtection
         type: boolean
       - in: query
@@ -52,14 +49,17 @@ paths:
         name: name
         type: string
       - in: query
-        name: node
+        name: nodeAddress
+        type: string
+      - in: query
+        name: nodeName
         type: string
       - example: 1
         in: query
         name: page
         type: integer
       - in: query
-        name: pool
+        name: poolName
         type: string
       - in: query
         name: projectId
@@ -120,19 +120,9 @@ paths:
         name: domain
         required: true
         type: string
-      - description: Node
+      - description: Node address (IPv4)
         in: formData
         name: node
-        required: true
-        type: string
-      - description: Address (IPv4)
-        in: formData
-        name: address
-        required: true
-        type: string
-      - description: Pool
-        in: formData
-        name: pool
         required: true
         type: string
       - description: Port

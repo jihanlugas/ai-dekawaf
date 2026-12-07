@@ -35,11 +35,6 @@ const docTemplate = `{
                 "summary": "Get security profiles",
                 "parameters": [
                     {
-                        "type": "string",
-                        "name": "address",
-                        "in": "query"
-                    },
-                    {
                         "type": "boolean",
                         "name": "botProtection",
                         "in": "query"
@@ -81,7 +76,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "name": "node",
+                        "name": "nodeAddress",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "nodeName",
                         "in": "query"
                     },
                     {
@@ -92,7 +92,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "name": "pool",
+                        "name": "poolName",
                         "in": "query"
                     },
                     {
@@ -187,22 +187,8 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Node",
+                        "description": "Node address (IPv4)",
                         "name": "node",
-                        "in": "formData",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Address (IPv4)",
-                        "name": "address",
-                        "in": "formData",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Pool",
-                        "name": "pool",
                         "in": "formData",
                         "required": true
                     },

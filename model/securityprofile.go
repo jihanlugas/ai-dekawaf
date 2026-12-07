@@ -22,9 +22,9 @@ type SecurityProfile struct {
 	Name                    string                `gorm:"not null" json:"name"`
 	Description             string                `gorm:"not null" json:"description"`
 	Domain                  string                `gorm:"not null" json:"domain"`
-	Node                    string                `gorm:"not null" json:"node"`
-	Address                 string                `gorm:"not null;default:''" json:"address"`
-	Pool                    string                `gorm:"not null" json:"pool"`
+	NodeName                string                `gorm:"not null" json:"nodeName"`
+	NodeAddress             string                `gorm:"not null" json:"nodeAddress"`
+	PoolName                string                `gorm:"not null" json:"poolName"`
 	Destination             string                `gorm:"not null" json:"destination"`
 	EnforcementMode         string                `gorm:"not null" json:"enforcementMode"`
 	BotProtection           bool                  `gorm:"not null" json:"botProtection"`

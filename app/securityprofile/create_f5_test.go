@@ -15,7 +15,7 @@ func createRequest(t *testing.T) request.CreateSecurityProfile {
 	t.Helper()
 	cert, key := testFileHeaders(t, []byte("cert-pem"), []byte("key-pem"))
 	return request.CreateSecurityProfile{
-		Name: "My Profile", Domain: "example.com", Node: "node", Address: "203.0.113.20", Pool: "pool", Port: "443",
+		Name: "My Profile", Domain: "example.com", Node: "203.0.113.20", Port: "443",
 		Destination: "192.0.2.10", EnforcementMode: "blocking", CertificateFile: cert, KeyFile: key,
 	}
 }
@@ -86,7 +86,7 @@ func TestCreateF5SecurityProfileFullSequence(t *testing.T) {
 	keyPath := randomSuffix.ReplaceAllString(profile.F5KeyPath, "-SUFFIX")
 	got := []string{profile.F5NodeFullPath, profile.F5PoolFullPath, certPath, chainPath, keyPath,
 		profile.F5ClientSSLFullPath, profile.F5VirtualServerFullPath, profile.F5PolicyFullPath, profile.F5PolicyID}
-	wantPaths := []string{"/Common/node", "/Common/pool", "/Common/my-profile-SUFFIX.crt",
+	wantPaths := []string{"/Common/my-profile-node", "/Common/my-profile-pool", "/Common/my-profile-SUFFIX.crt",
 		"/Common/my-profile-SUFFIX-chain.crt", "/Common/my-profile-SUFFIX.key", "/Common/my-profile-client-ssl",
 		"/Common/my-profile-vs", "/Common/my-profile-policy", "policy-id"}
 	if strings.Join(got, " ") != strings.Join(wantPaths, " ") {
@@ -133,8 +133,8 @@ func TestCreateF5SecurityProfileTransparentPolicy(t *testing.T) {
 func TestCreateF5SecurityProfileKeepsCreatedPathsOnFailure(t *testing.T) {
 	// Paths: node, pool, cert, chain, key, client SSL, virtual server, policy, policy ID.
 	const (
-		node = "/Common/node"
-		pool = "/Common/pool"
+		node = "/Common/my-profile-node"
+		pool = "/Common/my-profile-pool"
 		cert = "/Common/my-profile-SUFFIX.crt"
 		key  = "/Common/my-profile-SUFFIX.key"
 		ssl  = "/Common/my-profile-client-ssl"

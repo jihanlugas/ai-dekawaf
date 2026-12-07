@@ -83,9 +83,7 @@ func (h *Handler) Page(c *gin.Context) {
 // @Param name formData string true "Name"
 // @Param description formData string false "Description"
 // @Param domain formData string true "Domain"
-// @Param node formData string true "Node"
-// @Param address formData string true "Address (IPv4)"
-// @Param pool formData string true "Pool"
+// @Param node formData string true "Node address (IPv4)"
 // @Param port formData string true "Port"
 // @Param destination formData string true "Destination (IPv4)"
 // @Param serverTechnologies formData []string false "Server technologies" collectionFormat(multi)
