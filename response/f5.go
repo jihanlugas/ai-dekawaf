@@ -1825,3 +1825,12 @@ type F5VirtualAddress struct {
 	} `json:"trafficGroupReference"`
 	Unit int `json:"unit"`
 }
+
+// ServerTecnology adalah bentuk ringkas satu server technology untuk konsumen API.
+// Link dipakai kembali sebagai serverTechnologyReference.link saat create security profile.
+type ServerTecnology struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+	Link        string `json:"link"`
+}

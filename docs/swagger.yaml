@@ -17,6 +17,38 @@ info:
   title: Swagger for [Backend API Deka-waf]
   version: "1.0"
 paths:
+  /f5/server-tecnology:
+    get:
+      consumes:
+      - application/json
+      description: |-
+        Get the server technology list from F5. The link of each item is
+        what should be sent back as serverTechnologies when creating a security profile.
+      parameters:
+      - description: Filter by name
+        in: query
+        name: search
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: Get server technologies
+      tags:
+      - F5
   /security-profile:
     get:
       consumes:
@@ -75,6 +107,13 @@ paths:
       - example: ""
         in: query
         name: sortOrder
+        type: string
+      - enum:
+        - active
+        - pending
+        - inactive
+        in: query
+        name: status
         type: string
       produces:
       - application/json

@@ -103,6 +103,9 @@ func (r *repository) Page(req request.PageSecurityProfile) (mSecurityProfiles []
 	if req.EnforcementMode != "" {
 		query = query.Where("enforcement_mode ILIKE ?", "%"+req.EnforcementMode+"%")
 	}
+	if req.Status != "" {
+		query = query.Where("status = ?", req.Status)
+	}
 	if req.BotProtection != nil {
 		query = query.Where("bot_protection = ?", *req.BotProtection)
 	}

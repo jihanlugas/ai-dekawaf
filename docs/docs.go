@@ -15,6 +15,54 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/f5/server-tecnology": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Get the server technology list from F5. The link of each item is\nwhat should be sent back as serverTechnologies when creating a security profile.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "F5"
+                ],
+                "summary": "Get server technologies",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Filter by name",
+                        "name": "search",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/security-profile": {
             "get": {
                 "security": [
@@ -116,6 +164,16 @@ const docTemplate = `{
                         "type": "string",
                         "example": "",
                         "name": "sortOrder",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "active",
+                            "pending",
+                            "inactive"
+                        ],
+                        "type": "string",
+                        "name": "status",
                         "in": "query"
                     }
                 ],
