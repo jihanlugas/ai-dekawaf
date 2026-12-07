@@ -36,7 +36,7 @@ func TestCreateCertificateValidationError(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodPost, "/security-profile", strings.NewReader(
-		`{"projectId":"project","name":"profile","domain":"example.com","node":"node","pool":"pool","port":"443","destination":"192.0.2.1","enforcementMode":"blocking","certificateFile":{"Filename":"cert.pem"},"keyFile":{"Filename":"key.pem"}}`))
+		`{"projectId":"project","name":"profile","domain":"example.com","node":"node","address":"192.0.2.2","pool":"pool","port":"443","destination":"192.0.2.1","enforcementMode":"blocking","certificateFile":{"Filename":"cert.pem"},"keyFile":{"Filename":"key.pem"}}`))
 	c.Request.Header.Set("Content-Type", "application/json")
 	(&Handler{Usecase: u}).Create(c)
 	if recorder.Code != http.StatusBadRequest || !u.called {
@@ -76,6 +76,7 @@ func assertCreateScalars(t *testing.T, got request.CreateSecurityProfile) {
 		{"description", got.Description, "description"},
 		{"domain", got.Domain, "example.com"},
 		{"node", got.Node, "node"},
+		{"address", got.Address, "192.0.2.2"},
 		{"pool", got.Pool, "pool"},
 		{"port", got.Port, "443"},
 		{"destination", got.Destination, "192.0.2.1"},
@@ -114,7 +115,7 @@ func TestCreateMultipart(t *testing.T) {
 	writer := multipart.NewWriter(&body)
 	writeMultipartFields(t, writer, map[string][]string{
 		"projectId": {"project"}, "name": {"profile"}, "description": {"description"}, "domain": {"example.com"},
-		"node": {"node"}, "pool": {"pool"}, "port": {"443"}, "destination": {"192.0.2.1"},
+		"node": {"node"}, "address": {"192.0.2.2"}, "pool": {"pool"}, "port": {"443"}, "destination": {"192.0.2.1"},
 		"serverTechnologies": {"Flask", "Python"}, "enforcementMode": {"blocking"},
 		"botProtection": {"true"},
 	})
@@ -157,8 +158,10 @@ func TestCreateBinding(t *testing.T) {
 		status      int
 		called      bool
 	}{
-		{"json remains supported", "application/json", `{"projectId":"project","name":"profile","domain":"example.com","node":"node","pool":"pool","port":"443","destination":"192.0.2.1","enforcementMode":"blocking","certificateFile":{"Filename":"cert.pem"},"keyFile":{"Filename":"key.pem"}}`, http.StatusOK, true},
+		{"json remains supported", "application/json", `{"projectId":"project","name":"profile","domain":"example.com","node":"node","address":"192.0.2.2","pool":"pool","port":"443","destination":"192.0.2.1","enforcementMode":"blocking","certificateFile":{"Filename":"cert.pem"},"keyFile":{"Filename":"key.pem"}}`, http.StatusOK, true},
 		{"invalid form value", "application/x-www-form-urlencoded", "botProtection=invalid", http.StatusBadRequest, false},
+		{"missing address", "application/json", `{"projectId":"project","name":"profile","domain":"example.com","node":"node","pool":"pool","port":"443","destination":"192.0.2.1","enforcementMode":"blocking","certificateFile":{"Filename":"cert.pem"},"keyFile":{"Filename":"key.pem"}}`, http.StatusBadRequest, false},
+		{"invalid address", "application/json", `{"projectId":"project","name":"profile","domain":"example.com","node":"node","address":"not-an-ip","pool":"pool","port":"443","destination":"192.0.2.1","enforcementMode":"blocking","certificateFile":{"Filename":"cert.pem"},"keyFile":{"Filename":"key.pem"}}`, http.StatusBadRequest, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

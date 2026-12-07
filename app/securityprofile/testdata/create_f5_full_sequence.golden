@@ -1,4 +1,4 @@
-CreateNode	[{"name":"node","address":"198.51.100.7"}]
+CreateNode	[{"name":"node","address":"203.0.113.20"}]
 CreatePool	[{"name":"pool","members":[{"name":"/Common/node:443"}]}]
 Upload	["my-profile-SUFFIX.crt","cert-pem"]
 InstallCertOrChain	[{"command":"install","name":"my-profile-SUFFIX.crt","from-local-file":"/var/upload/my-profile-SUFFIX.crt"}]

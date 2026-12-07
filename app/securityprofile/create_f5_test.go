@@ -15,7 +15,7 @@ func createRequest(t *testing.T) request.CreateSecurityProfile {
 	t.Helper()
 	cert, key := testFileHeaders(t, []byte("cert-pem"), []byte("key-pem"))
 	return request.CreateSecurityProfile{
-		Name: "My Profile", Domain: "example.com", Node: "node", Pool: "pool", Port: "443",
+		Name: "My Profile", Domain: "example.com", Node: "node", Address: "203.0.113.20", Pool: "pool", Port: "443",
 		Destination: "192.0.2.10", EnforcementMode: "blocking", CertificateFile: cert, KeyFile: key,
 	}
 }
