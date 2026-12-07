@@ -13,6 +13,7 @@ type PageSecurityProfile struct {
 	PoolName        string `json:"poolName" form:"poolName" query:"poolName" search:"pool_name" validate:"omitempty,specialchar,lowercase"`
 	Destination     string `json:"destination" form:"destination" query:"destination" search:"destination" validate:"specialchar"`
 	EnforcementMode string `json:"enforcementMode" form:"enforcementMode" query:"enforcementMode" search:"enforcement_mode" validate:"omitempty,oneof=transparent blocking"`
+	Status          string `json:"status" form:"status" query:"status" validate:"omitempty,oneof=active pending inactive"`
 	BotProtection   *bool  `json:"botProtection" form:"botProtection" query:"botProtection"`
 	Search          string `json:"search" form:"search" query:"search" validate:"specialchar"`
 }
