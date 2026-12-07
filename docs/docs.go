@@ -36,7 +36,36 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
+                        "name": "address",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "name": "botProtection",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "name": "description",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "destination",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "domain",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "transparent",
+                            "blocking"
+                        ],
+                        "type": "string",
+                        "name": "enforcementMode",
                         "in": "query"
                     },
                     {
@@ -51,6 +80,11 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "name": "node",
+                        "in": "query"
+                    },
+                    {
                         "type": "integer",
                         "example": 1,
                         "name": "page",
@@ -58,8 +92,14 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "name": "projectId",
+                        "name": "pool",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "projectId",
+                        "in": "query",
+                        "required": true
                     },
                     {
                         "type": "string",
@@ -154,6 +194,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Address (IPv4)",
+                        "name": "address",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
                         "description": "Pool",
                         "name": "pool",
                         "in": "formData",
@@ -239,24 +286,170 @@ const docTemplate = `{
                 }
             }
         },
-        "/security-profile/{id}/certificate": {
-            "post": {
-                "security": [{"ApiKeyAuth": []}],
-                "description": "Update the certificate asynchronously; omitting chainFile removes the existing chain.",
-                "consumes": ["multipart/form-data"],
-                "produces": ["application/json"],
-                "tags": ["Security Profile"],
-                "summary": "Update security profile certificate",
+        "/security-profile/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Get security profile",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Security Profile"
+                ],
+                "summary": "Get security profile",
                 "parameters": [
-                    {"type": "string", "description": "Security profile ID", "name": "id", "in": "path", "required": true},
-                    {"type": "file", "description": "PEM certificate file, currently valid", "name": "certificateFile", "in": "formData", "required": true},
-                    {"type": "file", "description": "PEM private key matching the certificate", "name": "keyFile", "in": "formData", "required": true},
-                    {"type": "file", "description": "Certificate chain file", "name": "chainFile", "in": "formData"}
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
                 ],
                 "responses": {
-                    "200": {"description": "OK", "schema": {"$ref": "#/definitions/response.Response"}},
-                    "400": {"description": "Bad Request", "schema": {"$ref": "#/definitions/response.Response"}},
-                    "500": {"description": "Internal Server Error", "schema": {"$ref": "#/definitions/response.Response"}}
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/security-profile/{id}/certificate": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Update the certificate asynchronously; omitting chainFile removes the existing chain.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Security Profile"
+                ],
+                "summary": "Update security profile certificate",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "PEM certificate file, currently valid",
+                        "name": "certificateFile",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "PEM private key matching the certificate",
+                        "name": "keyFile",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "Certificate chain file",
+                        "name": "chainFile",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/security-profile/{id}/delete": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Delete security profile",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Security Profile"
+                ],
+                "summary": "Delete security profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
                 }
             }
         }
