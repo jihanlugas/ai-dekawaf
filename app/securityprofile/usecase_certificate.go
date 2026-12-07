@@ -257,12 +257,22 @@ func newCertificateNames(profileName string) certificateNames {
 	return certificateNames{cert: base + ".crt", chain: base + "-chain.crt", key: base + ".key"}
 }
 
+// f5NodeName is the F5 node name of the profile with the given name.
+func f5NodeName(profileName string) string {
+	return fmt.Sprintf("%s-node", helper.Slugify(profileName))
+}
+
+// f5PoolName is the F5 pool name of the profile with the given name.
+func f5PoolName(profileName string) string {
+	return fmt.Sprintf("%s-pool", helper.Slugify(profileName))
+}
+
 // createF5Pool creates the node and a pool with that node as its member.
 func (u *usecase) createF5Pool(c *gin.Context, req request.CreateSecurityProfile, p *model.SecurityProfile) error {
 	node, err := helper.LogF5Request("CreateNode", func() (response.F5CreateNode, error) {
 		return u.f5Repo.CreateNode(c, request.F5CreateNode{
-			Name:    req.Node,
-			Address: req.Address,
+			Name:    f5NodeName(req.Name),
+			Address: req.Node,
 		})
 	})
 	if err != nil {
@@ -272,7 +282,7 @@ func (u *usecase) createF5Pool(c *gin.Context, req request.CreateSecurityProfile
 
 	pool, err := helper.LogF5Request("CreatePool", func() (response.F5CreatePool, error) {
 		return u.f5Repo.CreatePool(c, request.F5CreatePool{
-			Name: req.Pool,
+			Name: f5PoolName(req.Name),
 			Members: []struct {
 				Name string `json:"name"`
 			}{
