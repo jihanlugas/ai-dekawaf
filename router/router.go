@@ -36,9 +36,11 @@ var (
 	// usecases
 	permissionUsecase      permission.Usecase      = permission.NewUsecase(projectRepo, userRepo)
 	securityprofileUsecase securityprofile.Usecase = securityprofile.NewUsecase(securityprofileRepo, auditlogRepo, f5Repo, projectRepo, permissionUsecase)
+	f5Usecase              f5.Usecase              = f5.NewUsecase(f5Repo, permissionUsecase)
 
 	// handler
 	securityprofileHandler securityprofile.Handler = securityprofile.NewHandler(securityprofileUsecase)
+	f5Handler              f5.Handler              = f5.NewHandler(f5Usecase)
 )
 
 func SetupRouter() (*gin.Engine, error) {
@@ -70,6 +72,9 @@ func SetupRouter() (*gin.Engine, error) {
 	rSecurityProfile.POST("", middleware.AuthorizeJWT(), securityprofileHandler.Create)
 	rSecurityProfile.POST("/:id/certificate", middleware.AuthorizeJWT(), securityprofileHandler.UpdateCertificate)
 	rSecurityProfile.POST("/:id/delete", middleware.AuthorizeJWT(), securityprofileHandler.Delete)
+
+	rF5 := r.Group("/f5")
+	rF5.GET("/server-tecnology", middleware.AuthorizeJWT(), f5Handler.ListServerTecnology)
 
 	return r, nil
 }

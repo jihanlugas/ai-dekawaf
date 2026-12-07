@@ -1,7 +1,7 @@
 package constant
 
 const (
-	PrivilegeDekaWaf = "Deka Claw"
+	PrivilegeDekaWaf = "Deka Waf"
 )
 
 const (
