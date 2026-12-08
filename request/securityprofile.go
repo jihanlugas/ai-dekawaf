@@ -19,12 +19,12 @@ type PageSecurityProfile struct {
 }
 type CreateSecurityProfile struct {
 	ProjectID         string                `json:"projectId" form:"projectId" validate:"required"`
-	Name              string                `json:"name" form:"name" validate:"required,specialchar"`
-	Description       string                `json:"description" form:"description" validate:"specialchar"`
-	Domain            string                `json:"domain" form:"domain" validate:"required,domain"`
+	Name              string                `json:"name" form:"name" validate:"required,min=6,max=60,specialchar"`
+	Description       string                `json:"description" form:"description" validate:"max=200,specialchar"`
+	Domain            string                `json:"domain" form:"domain" validate:"required,max=60,domain"`
 	Node              string                `json:"node" form:"node" validate:"required,ipv4"`
 	Port              string                `json:"port" form:"port" validate:"required,numeric"`
-	Destination       string                `json:"destination" form:"destination" validate:"required,ipv4"`
+	Destination       string                `json:"destination" form:"destination" validate:"required,max=60,ipv4"`
 	ServerTecnologies []string              `json:"serverTechnologies" form:"serverTechnologies"`
 	EnforcementMode   string                `json:"enforcementMode" form:"enforcementMode" validate:"required,oneof=transparent blocking"`
 	BotProtection     bool                  `json:"botProtection" form:"botProtection"`
