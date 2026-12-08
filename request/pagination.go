@@ -3,8 +3,8 @@ package request
 type Paging struct {
 	Page      int    `json:"page,omitempty" form:"page" query:"page" example:"1"`
 	Limit     int    `json:"limit,omitempty" form:"limit" query:"limit" example:"10"`
-	SortField string `json:"sortField,omitempty" form:"sortField" query:"sortField" example:"" validate:"specialchar"`
-	SortOrder string `json:"sortOrder,omitempty" form:"sortOrder" query:"sortOrder" example:"" validate:"specialchar"`
+	SortField string `json:"sortField,omitempty" form:"sortField" query:"sortField" example:"" validate:"specialchar" conform:"trim"`
+	SortOrder string `json:"sortOrder,omitempty" form:"sortOrder" query:"sortOrder" example:"" validate:"specialchar" conform:"trim"`
 }
 
 func (p *Paging) GetPage() int {

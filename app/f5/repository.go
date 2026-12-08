@@ -30,11 +30,14 @@ type Repository interface {
 	ListSecurityPolicy(ctx context.Context) (data response.F5ListSecurityPolicy, err error)
 	ListServerTecnology(ctx context.Context) (data response.F5ListServerTecnology, err error)
 	ListServerTecnologyInPolicy(ctx context.Context, policyID string) (data response.F5ListServerTecnologyInPolicy, err error)
-	AssignSecurityPolicyToVS(ctx context.Context, policyID string, req request.F5AssignSecurityPolicyToVS) (data response.F5AssignSecurityPolicyToVS, err error)
+	AssignSecurityPolicyToVS(ctx context.Context, policyID string, req request.F5AssignSecurityPolicyToVS) (data response.F5GetSecurityPolicy, err error)
+	UpdatePolicyEnforcementMode(ctx context.Context, policyID string, req request.F5UpdatePolicyEnforcementMode) (data response.F5GetSecurityPolicy, err error)
 	AssignServerTecnologyToSecurityPolicy(ctx context.Context, policyID string, req request.F5AssignServerTecnologyToSecurityPolicy) (data response.F5AssignServerTecnologyToSecurityPolicy, err error)
 	SetLearningModePolicy(ctx context.Context, policyID string, req request.F5SetLearningModePolicy) (data response.F5SetLearningModePolicy, err error)
 	GetLearningModePolicy(ctx context.Context, policyID string) (data response.F5GetLearningModePolicy, err error)
 	GetSecurityPolicy(ctx context.Context, policyID string) (data response.F5GetSecurityPolicy, err error)
+	ApplyPolicy(ctx context.Context, req request.F5ApplyPolicy) (data response.F5ApplyPolicy, err error)
+	GetApplyPolicyTask(ctx context.Context, taskID string) (data response.F5ApplyPolicy, err error)
 	GetBotDefense(ctx context.Context, fullpath string) (data response.F5BotDefense, err error)
 	ListBotDefense(ctx context.Context) (data response.F5ListBotDefense, err error)
 	GetLogProfile(ctx context.Context, fullpath string) (data response.F5LogProfile, err error)
@@ -113,6 +116,7 @@ const (
 // F5 REST paths used by several methods.
 const (
 	pathASMPolicy        = "/mgmt/tm/asm/policies/%s"
+	pathApplyPolicyTask  = "/mgmt/tm/asm/tasks/apply-policy"
 	pathLTMVirtual       = "/mgmt/tm/ltm/virtual/%s"
 	pathClientSSLProfile = "/mgmt/tm/ltm/profile/client-ssl/%s"
 )
@@ -300,12 +304,49 @@ func (r *repository) ListServerTecnologyInPolicy(ctx context.Context, policyID s
 	return data, nil
 }
 
-func (r *repository) AssignSecurityPolicyToVS(ctx context.Context, policyID string, req request.F5AssignSecurityPolicyToVS) (data response.F5AssignSecurityPolicyToVS, err error) {
+func (r *repository) AssignSecurityPolicyToVS(ctx context.Context, policyID string, req request.F5AssignSecurityPolicyToVS) (data response.F5GetSecurityPolicy, err error) {
 	res, err := httpclient.Patch(ctx, f5URL(pathASMPolicy, url.PathEscape(policyID)), jsonHeaders(), req)
 	if err != nil {
 		return data, err
 	}
 	if err := decodeF5Response(res, "Assign security policy to vs", &data); err != nil {
+		return data, err
+	}
+	return data, nil
+}
+
+func (r *repository) UpdatePolicyEnforcementMode(ctx context.Context, policyID string, req request.F5UpdatePolicyEnforcementMode) (data response.F5GetSecurityPolicy, err error) {
+	res, err := httpclient.Patch(ctx, f5URL(pathASMPolicy, url.PathEscape(policyID)), jsonHeaders(), req)
+	if err != nil {
+		return data, err
+	}
+	if err := decodeF5Response(res, "Update enforcement mode ", &data); err != nil {
+		return data, err
+	}
+	return data, nil
+}
+
+// ApplyPolicy starts an apply-policy task. F5 runs the task asynchronously:
+// the response only says the task was accepted, so poll GetApplyPolicyTask
+// until it reaches COMPLETED or FAILURE.
+func (r *repository) ApplyPolicy(ctx context.Context, req request.F5ApplyPolicy) (data response.F5ApplyPolicy, err error) {
+	res, err := httpclient.Post(ctx, f5URL(pathApplyPolicyTask), jsonHeaders(), req)
+	if err != nil {
+		return data, err
+	}
+	if err := decodeF5Response(res, "Apply policy", &data); err != nil {
+		return data, err
+	}
+	return data, nil
+}
+
+// GetApplyPolicyTask returns the current state of an apply-policy task.
+func (r *repository) GetApplyPolicyTask(ctx context.Context, taskID string) (data response.F5ApplyPolicy, err error) {
+	res, err := httpclient.Get(ctx, f5URL(pathApplyPolicyTask+"/%s", url.PathEscape(taskID)), jsonHeaders())
+	if err != nil {
+		return data, err
+	}
+	if err := decodeF5Response(res, "Get apply policy task", &data); err != nil {
 		return data, err
 	}
 	return data, nil

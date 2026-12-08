@@ -97,8 +97,8 @@ func (r *recordingF5Repo) CreateSecurityPolicy(
 
 func (r *recordingF5Repo) AssignSecurityPolicyToVS(
 	_ context.Context, policyID string, req request.F5AssignSecurityPolicyToVS,
-) (response.F5AssignSecurityPolicyToVS, error) {
-	return response.F5AssignSecurityPolicyToVS{}, r.record("AssignSecurityPolicyToVS", policyID, req)
+) (response.F5GetSecurityPolicy, error) {
+	return response.F5GetSecurityPolicy{}, r.record("AssignSecurityPolicyToVS", policyID, req)
 }
 
 func (r *recordingF5Repo) AssignServerTecnologyToSecurityPolicy(
@@ -124,4 +124,8 @@ func (r *recordingF5Repo) AttachBotDefenseToVSProfile(
 	_ context.Context, fullpath string, req request.F5VSProfile,
 ) (response.F5VSProfile, error) {
 	return response.F5VSProfile{}, r.record("AttachBotDefenseToVSProfile", fullpath, req)
+}
+
+func (r *recordingF5Repo) ApplyPolicy(_ context.Context, req request.F5ApplyPolicy) (response.F5ApplyPolicy, error) {
+	return response.F5ApplyPolicy{ID: "task-1", Status: applyPolicyCompleted}, r.record("ApplyPolicy", req)
 }

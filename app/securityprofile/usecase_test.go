@@ -109,7 +109,8 @@ func multipartForm(t *testing.T, files map[string][]byte) *multipart.Form {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	for name, content := range files {
-		part, err := writer.CreateFormFile(name, name)
+		// .pem is accepted for the certificate, key and chain alike.
+		part, err := writer.CreateFormFile(name, name+".pem")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -350,7 +351,8 @@ func TestCreateSecurityProfileAsyncUploadedFiles(t *testing.T) {
 			}
 			files := map[string][]byte{"certificateFile": cert, "keyFile": key}
 			if withChain {
-				files["chainFile"] = []byte("certificate chain")
+				// The chain is validated, so it has to be a real certificate.
+				files["chainFile"], _ = makeTestCertificate(t, now.Add(-time.Hour), now.Add(time.Hour))
 				expected = append(expected, expectedUpload{regexp.MustCompile(`^(profile-[0-9a-f]{8})-chain\.crt$`), files["chainFile"]})
 			}
 			form := multipartForm(t, files)

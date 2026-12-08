@@ -14,5 +14,6 @@ AssignSecurityPolicyToVS	["policy-id",{"virtualServers":["/Common/my-profile-vs"
 AssignServerTecnologyToSecurityPolicy	["policy-id",{"serverTechnologyReference":{"link":"https://f5/tech/1"}}]
 AssignServerTecnologyToSecurityPolicy	["policy-id",{"serverTechnologyReference":{"link":"https://f5/tech/2"}}]
 SetLearningModePolicy	["policy-id",{"learningMode":"automatic"}]
+ApplyPolicy	[{"policyReference":{"link":"https://localhost/mgmt/tm/asm/policies/policy-id"}}]
 AttachBotDefenseandLogProfileToVS	["/Common/my-profile-vs",{"securityLogProfiles":["/Common/local-bot-defense"],"botDefenseProfile":{"link":""}}]
 AttachBotDefenseToVSProfile	["/Common/my-profile-vs",{"name":"/Common/bot-defense","context":"all"}]

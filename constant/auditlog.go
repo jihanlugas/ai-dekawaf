@@ -7,4 +7,5 @@ const (
 	AuditMethodCreateSecurityProfile            = "Create Security Profile"
 	AuditMethodDeleteSecurityProfile            = "Delete Security Profile"
 	AuditMethodUpdateSecurityProfileCertificate = "Update Security Profile Certificate"
+	AuditMethodUpdateSecurityProfile            = "Update Security Profile"
 )

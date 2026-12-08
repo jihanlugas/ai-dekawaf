@@ -105,7 +105,7 @@ func TestCreateF5SecurityProfileWithoutChainOrBotProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "CreateNode CreatePool Upload InstallCertOrChain Upload InstallKey CreateSslSecurityProfile " +
-		"ActiveSNI CreateVS CreateSecurityPolicy AssignSecurityPolicyToVS SetLearningModePolicy"
+		"ActiveSNI CreateVS CreateSecurityPolicy AssignSecurityPolicyToVS SetLearningModePolicy ApplyPolicy"
 	if got := callNames(repo.calls); got != want {
 		t.Fatalf("calls = %s\nwant    %s", got, want)
 	}
@@ -149,6 +149,8 @@ func TestCreateF5SecurityProfileKeepsCreatedPathsOnFailure(t *testing.T) {
 		{"ActiveSNI fails", 7, []string{node, pool, cert, "", key, ssl, "", "", ""}},
 		{"CreateVS fails", 8, []string{node, pool, cert, "", key, ssl, "", "", ""}},
 		{"AssignSecurityPolicyToVS fails", 10,
+			[]string{node, pool, cert, "", key, ssl, vs, "/Common/my-profile-policy", "policy-id"}},
+		{"ApplyPolicy fails", 12,
 			[]string{node, pool, cert, "", key, ssl, vs, "/Common/my-profile-policy", "policy-id"}},
 	}
 	for _, tc := range cases {
