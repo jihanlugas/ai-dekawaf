@@ -24,6 +24,7 @@ type Usecase interface {
 	PageSecurityProfile(c *gin.Context, req request.PageSecurityProfile) (mSecurityProfiles []model.SecurityProfile, count int64, err error)
 	CreateSecurityProfile(c *gin.Context, req request.CreateSecurityProfile) (err error)
 	UpdateSecurityProfileCertificate(c *gin.Context, id string, req request.UpdateSecurityProfileCertificate) error
+	UpdateSecurityProfile(c *gin.Context, id string, req request.UpdateSecurityProfile) (processing bool, err error)
 	GetSecurityProfile(c *gin.Context, id string) (mSecurityProfile model.SecurityProfile, err error)
 	DeleteSecurityProfile(c *gin.Context, id string) (err error)
 }
@@ -77,7 +78,7 @@ func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecuri
 		return err
 	}
 
-	err = validateCertificateAndKey(req.CertificateFile, req.KeyFile)
+	err = validateCertificateFiles(req.CertificateFile, req.KeyFile, req.ChainFile)
 	if err != nil {
 		return err
 	}
@@ -186,10 +187,16 @@ func (u *usecase) UpdateSecurityProfileCertificate(c *gin.Context, id string, re
 	if err = u.authorizeProject(c, profile.ProjectID, true); err != nil {
 		return err
 	}
+	// Like UpdateSecurityProfile: both updates finish asynchronously and save the
+	// whole profile they loaded, so running them together would let the slower one
+	// overwrite the other's result.
+	if profile.Status == model.SecurityProfileStatusPending {
+		return constant.ErrSecurityProfilePending
+	}
 	if profile.F5ClientSSLFullPath == "" {
 		return fmt.Errorf(constant.ErrMissingF5ClientSSLProfile)
 	}
-	if err = validateCertificateAndKey(req.CertificateFile, req.KeyFile); err != nil {
+	if err = validateCertificateFiles(req.CertificateFile, req.KeyFile, req.ChainFile); err != nil {
 		return err
 	}
 	project, err := u.projectRepo.GetByID(profile.ProjectID)

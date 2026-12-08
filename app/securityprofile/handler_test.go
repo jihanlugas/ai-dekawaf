@@ -42,6 +42,10 @@ func TestCreateCertificateValidationError(t *testing.T) {
 	if recorder.Code != http.StatusBadRequest || !u.called {
 		t.Fatalf("status = %d, usecase called = %v, response = %s", recorder.Code, u.called, recorder.Body.String())
 	}
+	// The reason must reach the user, not only a generic "Invalid request".
+	if want := `"message":"invalid certificate or private key: bad key"`; !strings.Contains(recorder.Body.String(), want) {
+		t.Fatalf("response = %s, want it to contain %s", recorder.Body.String(), want)
+	}
 }
 
 func writeMultipartFields(t *testing.T, writer *multipart.Writer, fields map[string][]string) {
@@ -226,6 +230,7 @@ func TestUpdateCertificateMultipart(t *testing.T) {
 		{"valid", true, nil, http.StatusOK, true},
 		{"missing key", false, nil, http.StatusBadRequest, false},
 		{"invalid certificate", true, constant.ErrInvalidCertificate, http.StatusBadRequest, true},
+		{"profile pending", true, constant.ErrSecurityProfilePending, http.StatusConflict, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			body, contentType := certificateUpdateBody(t, tt.includeKey)
@@ -276,5 +281,58 @@ func TestPageErrorStatus(t *testing.T) {
 		if recorder.Code != tc.want {
 			t.Errorf("%s: status = %d, want %d (body %s)", tc.name, recorder.Code, tc.want, recorder.Body.String())
 		}
+	}
+}
+
+type updateUsecase struct {
+	Usecase
+	called     bool
+	id         string
+	req        request.UpdateSecurityProfile
+	processing bool
+	err        error
+}
+
+func (u *updateUsecase) UpdateSecurityProfile(_ *gin.Context, id string, req request.UpdateSecurityProfile) (bool, error) {
+	u.called, u.id, u.req = true, id, req
+	return u.processing, u.err
+}
+
+func TestUpdateHandler(t *testing.T) {
+	cases := []struct {
+		name        string
+		body        string
+		processing  bool
+		err         error
+		wantStatus  int
+		wantCalled  bool
+		wantMessage string
+	}{
+		{"success", `{"description":" desc ","enforcementMode":" blocking "}`, false, nil, http.StatusOK, true, "Security profile updated"},
+		{"processing on F5", `{"enforcementMode":"blocking"}`, true, nil, http.StatusOK, true, "being processed"},
+		{"profile pending", `{"enforcementMode":"blocking"}`, false, constant.ErrSecurityProfilePending, http.StatusConflict, true, ""},
+		{"usecase error", `{"enforcementMode":"blocking"}`, false, errors.New("db down"), http.StatusInternalServerError, true, ""},
+		{"invalid enforcement mode", `{"enforcementMode":"learning"}`, false, nil, http.StatusBadRequest, false, ""},
+		{"missing enforcement mode", `{"description":"desc"}`, false, nil, http.StatusBadRequest, false, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			u := &updateUsecase{processing: tc.processing, err: tc.err}
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Params = gin.Params{{Key: "id", Value: "sp-1"}}
+			c.Request = httptest.NewRequest(http.MethodPost, "/security-profile/sp-1/update", strings.NewReader(tc.body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			(&Handler{Usecase: u}).Update(c)
+			if recorder.Code != tc.wantStatus || u.called != tc.wantCalled {
+				t.Fatalf("status = %d, called = %v, response = %s", recorder.Code, u.called, recorder.Body.String())
+			}
+			if !strings.Contains(recorder.Body.String(), tc.wantMessage) {
+				t.Fatalf("response = %s, want message containing %q", recorder.Body.String(), tc.wantMessage)
+			}
+			if tc.name == "success" && (u.id != "sp-1" || u.req.Description != "desc" || u.req.EnforcementMode != "blocking") {
+				t.Fatalf("id = %s, req = %+v", u.id, u.req)
+			}
+		})
 	}
 }

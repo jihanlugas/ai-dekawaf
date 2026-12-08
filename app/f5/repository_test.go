@@ -700,3 +700,40 @@ func TestLoginRequiresTokenExpiration(t *testing.T) {
 		t.Fatalf("Token = %q, want it unchanged", Token)
 	}
 }
+
+// F5 creates an apply-policy task with POST, and its state is read with GET on the task.
+// F5 sends lastUpdateMicros in exponent form (1.796708978e+15), so the response
+// must not decode it into an integer type.
+func TestApplyPolicyAndGetTask(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/mgmt/tm/asm/tasks/apply-policy":
+			body, _ := io.ReadAll(r.Body)
+			if string(body) != `{"policyReference":{"link":"https://localhost/mgmt/tm/asm/policies/abc"}}` {
+				t.Errorf("unexpected body: %s", body)
+			}
+			_, _ = w.Write([]byte(`{"id":"task-1","status":"NEW","lastUpdateMicros":1.796708978e+15}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/mgmt/tm/asm/tasks/apply-policy/task-1":
+			_, _ = w.Write([]byte(`{"id":"task-1","status":"FAILURE","lastUpdateMicros":1.796708978e+15,"result":{"message":"policy is locked"}}`))
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("F5_URL", server.URL)
+	oldToken := Token
+	Token = "test-token"
+	t.Cleanup(func() { Token = oldToken })
+
+	repo := NewRepository()
+	link := "https://localhost/mgmt/tm/asm/policies/abc"
+	task, err := repo.ApplyPolicy(context.Background(), request.F5ApplyPolicy{PolicyReference: request.PolicyReference{Link: &link}})
+	if err != nil || task.ID != "task-1" || task.Status != "NEW" {
+		t.Fatalf("task=%+v err=%v", task, err)
+	}
+	task, err = repo.GetApplyPolicyTask(context.Background(), "task-1")
+	if err != nil || task.Status != "FAILURE" || task.Result.Message != "policy is locked" {
+		t.Fatalf("task=%+v err=%v", task, err)
+	}
+}

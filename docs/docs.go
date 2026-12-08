@@ -289,21 +289,21 @@ const docTemplate = `{
                     },
                     {
                         "type": "file",
-                        "description": "PEM certificate file, currently valid",
+                        "description": "PEM certificate (.pem, .crt, .cer; max 5 MB), currently valid, without a private key",
                         "name": "certificateFile",
                         "in": "formData",
                         "required": true
                     },
                     {
                         "type": "file",
-                        "description": "PEM private key matching the certificate",
+                        "description": "PEM private key (.pem, .key; max 5 MB) matching the certificate",
                         "name": "keyFile",
                         "in": "formData",
                         "required": true
                     },
                     {
                         "type": "file",
-                        "description": "Certificate chain file",
+                        "description": "PEM certificate chain (.pem, .crt, .cer; max 5 MB), only currently valid certificates",
                         "name": "chainFile",
                         "in": "formData"
                     }
@@ -317,6 +317,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -386,7 +392,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Update the certificate asynchronously; omitting chainFile removes the existing chain.",
+                "description": "Update the certificate asynchronously; omitting chainFile removes the existing chain. Returns 409 while another operation on the profile is still running.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -407,21 +413,21 @@ const docTemplate = `{
                     },
                     {
                         "type": "file",
-                        "description": "PEM certificate file, currently valid",
+                        "description": "PEM certificate (.pem, .crt, .cer; max 5 MB), currently valid, without a private key",
                         "name": "certificateFile",
                         "in": "formData",
                         "required": true
                     },
                     {
                         "type": "file",
-                        "description": "PEM private key matching the certificate",
+                        "description": "PEM private key (.pem, .key; max 5 MB) matching the certificate",
                         "name": "keyFile",
                         "in": "formData",
                         "required": true
                     },
                     {
                         "type": "file",
-                        "description": "Certificate chain file",
+                        "description": "PEM certificate chain (.pem, .crt, .cer; max 5 MB), only currently valid certificates",
                         "name": "chainFile",
                         "in": "formData"
                     }
@@ -435,6 +441,18 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -496,9 +514,92 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/security-profile/{id}/update": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Update the description and enforcement mode; the name and domain cannot be changed. Without an enforcement mode change the update finishes before the response. A changed enforcement mode is applied to the F5 security policy asynchronously; the result is sent over the websocket. Returns 409 while another operation on the profile is still running.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Security Profile"
+                ],
+                "summary": "Update security profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Security profile fields",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/request.UpdateSecurityProfile"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
+        "request.UpdateSecurityProfile": {
+            "type": "object",
+            "required": [
+                "enforcementMode"
+            ],
+            "properties": {
+                "description": {
+                    "type": "string",
+                    "maxLength": 200
+                },
+                "enforcementMode": {
+                    "type": "string",
+                    "enum": [
+                        "transparent",
+                        "blocking"
+                    ]
+                }
+            }
+        },
         "response.Response": {
             "type": "object",
             "properties": {

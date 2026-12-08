@@ -5,6 +5,9 @@ import "errors"
 var (
 	ErrInvalidCertificate = errors.New("invalid certificate or private key")
 	ErrInvalidSortField   = errors.New("invalid sort field")
+	// ErrSecurityProfilePending is returned when another operation on the
+	// security profile is still running.
+	ErrSecurityProfilePending = errors.New("security profile is still being processed, please try again later")
 )
 
 const (
@@ -20,6 +23,14 @@ const (
 
 	ErrCertificateAndKeyRequired = "%w: certificate and private key are required"
 	ErrCertificateValidity       = "%w: certificate is expired or not yet valid"
+	ErrCertificateFileType       = "%w: %s file must have one of these extensions: %s"
+	ErrCertificateFileTooLarge   = "%w: %s file must be at most %d MB"
+	ErrCertificateFileEmpty      = "%w: %s file is empty"
+	ErrCertificateFileHasKey     = "%w: certificate file must not contain a private key"
+	ErrChainNoCertificate        = "%w: chain file contains no PEM certificate"
+	ErrChainNotCertificate       = "%w: chain file may only contain certificates, found %q"
+	ErrChainParse                = "%w: chain certificate %d cannot be parsed: %v"
+	ErrChainValidity             = "%w: chain certificate %d (%s) is expired or not yet valid"
 	ErrCertificateFileOpen       = "open %s: %w"
 	ErrCertificateFileRead       = "read %s: %w"
 	ErrCertificateFileCopy       = "copy %s: %w"
@@ -27,5 +38,11 @@ const (
 	ErrCopyCertificateFiles      = "copy certificate files: %w"
 	ErrMissingF5ClientSSLProfile = "security profile has no F5 client SSL profile"
 	ErrSaveCertificateProfile    = "save security profile (certificate %s, key %s, chain %s): %w"
+	ErrMissingF5Policy           = "security profile has no F5 security policy"
+	ErrApplyPolicyFailed         = "apply policy %s failed: %s"
+	ErrApplyPolicyTimeout        = "apply policy %s did not finish within %s (last status %q)"
 	ErrF5ClientSSLUpdate         = "client SSL update failed; new F5 resources retained (certificate %s, key %s, chain %s): %w"
+
+	// Message for a certificate upload whose request body exceeds the limit.
+	ErrCertificateRequestTooLarge = "Request is too large; each certificate file must be at most %d MB"
 )

@@ -32,6 +32,19 @@ type F5AssignSecurityPolicyToVS struct {
 	VirtualServers []string `json:"virtualServers"`
 }
 
+type F5UpdatePolicyEnforcementMode struct {
+	EnforcementMode string `json:"enforcementMode"`
+}
+
+type F5ApplyPolicy struct {
+	PolicyReference PolicyReference `json:"policyReference"`
+}
+
+type PolicyReference struct {
+	Link *string `json:"link,omitempty"`
+	// FullPath *string `json:"fullPath,omitempty"`
+}
+
 type F5Link struct {
 	Link string `json:"link"`
 }

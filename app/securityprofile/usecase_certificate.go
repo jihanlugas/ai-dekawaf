@@ -11,10 +11,14 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -150,33 +154,35 @@ func (u *usecase) updateF5Certificate(c *gin.Context, profile model.SecurityProf
 	return profile, nil
 }
 
-func validateCertificateAndKey(certHeader, keyHeader *multipart.FileHeader) error {
+// validateCertificateFiles checks the uploaded certificate, private key and
+// optional chain before anything is sent to F5. A problem with the files
+// themselves wraps constant.ErrInvalidCertificate so the handler can show the
+// reason to the user; a file that cannot be opened or read is returned as is.
+func validateCertificateFiles(certHeader, keyHeader, chainHeader *multipart.FileHeader) error {
 	if certHeader == nil || keyHeader == nil {
 		return fmt.Errorf(constant.ErrCertificateAndKeyRequired, constant.ErrInvalidCertificate)
 	}
 
-	readFile := func(header *multipart.FileHeader, name string) ([]byte, error) {
-		file, err := header.Open()
-		if err != nil {
-			return nil, fmt.Errorf(constant.ErrCertificateFileOpen, name, err)
-		}
-		defer file.Close()
-		data, err := io.ReadAll(file)
-		if err != nil {
-			return nil, fmt.Errorf(constant.ErrCertificateFileRead, name, err)
-		}
-		return data, nil
-	}
-
-	certPEM, err := readFile(certHeader, "certificate")
+	certPEM, err := readCertificateFile(certHeader, "certificate", constant.CertificateFileExtensions)
 	if err != nil {
 		return err
 	}
-	keyPEM, err := readFile(keyHeader, "private key")
+	keyPEM, err := readCertificateFile(keyHeader, "private key", constant.KeyFileExtensions)
 	if err != nil {
 		return err
 	}
+	var chainPEM []byte
+	if chainHeader != nil {
+		if chainPEM, err = readCertificateFile(chainHeader, "chain", constant.CertificateFileExtensions); err != nil {
+			return err
+		}
+	}
 
+	// tls.X509KeyPair ignores other blocks in the certificate file, so a private
+	// key pasted into it would otherwise be uploaded to F5 as part of the certificate.
+	if containsPrivateKey(certPEM) {
+		return fmt.Errorf(constant.ErrCertificateFileHasKey, constant.ErrInvalidCertificate)
+	}
 	pair, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
 		return fmt.Errorf("%w: %v", constant.ErrInvalidCertificate, err)
@@ -186,10 +192,79 @@ func validateCertificateAndKey(certHeader, keyHeader *multipart.FileHeader) erro
 		return fmt.Errorf("%w: %v", constant.ErrInvalidCertificate, err)
 	}
 	now := time.Now()
-	if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
+	if !validAt(cert, now) {
 		return fmt.Errorf(constant.ErrCertificateValidity, constant.ErrInvalidCertificate)
 	}
+	if chainHeader != nil {
+		return validateChain(chainPEM, now)
+	}
 	return nil
+}
+
+// readCertificateFile reads one uploaded file after checking its extension and
+// size. It reads at most one byte past the limit, so a header that understates
+// the size cannot make it read an unbounded file.
+func readCertificateFile(header *multipart.FileHeader, name string, extensions []string) ([]byte, error) {
+	file, err := header.Open()
+	if err != nil {
+		return nil, fmt.Errorf(constant.ErrCertificateFileOpen, name, err)
+	}
+	defer file.Close()
+
+	if !slices.Contains(extensions, strings.ToLower(filepath.Ext(header.Filename))) {
+		return nil, fmt.Errorf(constant.ErrCertificateFileType, constant.ErrInvalidCertificate, name, strings.Join(extensions, ", "))
+	}
+	tooLarge := fmt.Errorf(constant.ErrCertificateFileTooLarge, constant.ErrInvalidCertificate, name, constant.MaxCertificateFileMB)
+	if header.Size > constant.MaxCertificateFileSize {
+		return nil, tooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(file, constant.MaxCertificateFileSize+1))
+	if err != nil {
+		return nil, fmt.Errorf(constant.ErrCertificateFileRead, name, err)
+	}
+	if len(data) > constant.MaxCertificateFileSize {
+		return nil, tooLarge
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, fmt.Errorf(constant.ErrCertificateFileEmpty, constant.ErrInvalidCertificate, name)
+	}
+	return data, nil
+}
+
+func containsPrivateKey(data []byte) bool {
+	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
+		if strings.HasSuffix(block.Type, "PRIVATE KEY") {
+			return true
+		}
+	}
+	return false
+}
+
+// validateChain requires the chain file to hold only PEM certificates, each
+// parseable and currently valid; F5 would otherwise serve a broken chain.
+func validateChain(chainPEM []byte, now time.Time) error {
+	count := 0
+	for block, rest := pem.Decode(chainPEM); block != nil; block, rest = pem.Decode(rest) {
+		if block.Type != "CERTIFICATE" {
+			return fmt.Errorf(constant.ErrChainNotCertificate, constant.ErrInvalidCertificate, block.Type)
+		}
+		count++
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return fmt.Errorf(constant.ErrChainParse, constant.ErrInvalidCertificate, count, err)
+		}
+		if !validAt(cert, now) {
+			return fmt.Errorf(constant.ErrChainValidity, constant.ErrInvalidCertificate, count, cert.Subject.CommonName)
+		}
+	}
+	if count == 0 {
+		return fmt.Errorf(constant.ErrChainNoCertificate, constant.ErrInvalidCertificate)
+	}
+	return nil
+}
+
+func validAt(cert *x509.Certificate, now time.Time) bool {
+	return !now.Before(cert.NotBefore) && !now.After(cert.NotAfter)
 }
 
 func (u *usecase) authorizeProject(c *gin.Context, projectID string, requireEditorAccess bool) error {
@@ -388,7 +463,8 @@ func (u *usecase) createF5VirtualServer(
 }
 
 // createF5Policy creates the security policy, assigns it to the virtual server,
-// adds the server technologies and turns on automatic learning.
+// adds the server technologies, turns on automatic learning and applies the
+// policy, because ASM only enforces policy changes after an apply.
 func (u *usecase) createF5Policy(c *gin.Context, req request.CreateSecurityProfile, p *model.SecurityProfile) error {
 	if req.EnforcementMode != "blocking" && req.EnforcementMode != "transparent" {
 		return fmt.Errorf("unsupported enforcement mode: %s", req.EnforcementMode)
@@ -411,7 +487,7 @@ func (u *usecase) createF5Policy(c *gin.Context, req request.CreateSecurityProfi
 	p.F5PolicyFullPath = policy.FullPath
 	p.F5PolicyID = policy.ID
 
-	_, err = helper.LogF5Request("AssignSecurityPolicyToVS", func() (response.F5AssignSecurityPolicyToVS, error) {
+	_, err = helper.LogF5Request("AssignSecurityPolicyToVS", func() (response.F5GetSecurityPolicy, error) {
 		return u.f5Repo.AssignSecurityPolicyToVS(c, policy.ID, request.F5AssignSecurityPolicyToVS{
 			VirtualServers: []string{
 				p.F5VirtualServerFullPath,
@@ -442,7 +518,11 @@ func (u *usecase) createF5Policy(c *gin.Context, req request.CreateSecurityProfi
 			LearningMode: "automatic",
 		})
 	})
-	return err
+	if err != nil {
+		return err
+	}
+
+	return u.applyF5Policy(c, policy.ID, policy.SelfLink)
 }
 
 // attachF5BotDefense attaches the bot defense log profile and the bot defense

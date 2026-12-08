@@ -1,5 +1,18 @@
 basePath: /core/dekawaf
 definitions:
+  request.UpdateSecurityProfile:
+    properties:
+      description:
+        maxLength: 200
+        type: string
+      enforcementMode:
+        enum:
+        - transparent
+        - blocking
+        type: string
+    required:
+    - enforcementMode
+    type: object
   response.Response:
     properties:
       data: {}
@@ -190,17 +203,19 @@ paths:
         in: formData
         name: botProtection
         type: boolean
-      - description: PEM certificate file, currently valid
+      - description: PEM certificate (.pem, .crt, .cer; max 5 MB), currently valid,
+          without a private key
         in: formData
         name: certificateFile
         required: true
         type: file
-      - description: PEM private key matching the certificate
+      - description: PEM private key (.pem, .key; max 5 MB) matching the certificate
         in: formData
         name: keyFile
         required: true
         type: file
-      - description: Certificate chain file
+      - description: PEM certificate chain (.pem, .crt, .cer; max 5 MB), only currently
+          valid certificates
         in: formData
         name: chainFile
         type: file
@@ -213,6 +228,10 @@ paths:
             $ref: '#/definitions/response.Response'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "413":
+          description: Request Entity Too Large
           schema:
             $ref: '#/definitions/response.Response'
         "500":
@@ -260,24 +279,27 @@ paths:
       consumes:
       - multipart/form-data
       description: Update the certificate asynchronously; omitting chainFile removes
-        the existing chain.
+        the existing chain. Returns 409 while another operation on the profile is
+        still running.
       parameters:
       - description: Security profile ID
         in: path
         name: id
         required: true
         type: string
-      - description: PEM certificate file, currently valid
+      - description: PEM certificate (.pem, .crt, .cer; max 5 MB), currently valid,
+          without a private key
         in: formData
         name: certificateFile
         required: true
         type: file
-      - description: PEM private key matching the certificate
+      - description: PEM private key (.pem, .key; max 5 MB) matching the certificate
         in: formData
         name: keyFile
         required: true
         type: file
-      - description: Certificate chain file
+      - description: PEM certificate chain (.pem, .crt, .cer; max 5 MB), only currently
+          valid certificates
         in: formData
         name: chainFile
         type: file
@@ -290,6 +312,14 @@ paths:
             $ref: '#/definitions/response.Response'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+        "413":
+          description: Request Entity Too Large
           schema:
             $ref: '#/definitions/response.Response'
         "500":
@@ -330,6 +360,51 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Delete security profile
+      tags:
+      - Security Profile
+  /security-profile/{id}/update:
+    post:
+      consumes:
+      - application/json
+      description: Update the description and enforcement mode; the name and domain
+        cannot be changed. Without an enforcement mode change the update finishes
+        before the response. A changed enforcement mode is applied to the F5 security
+        policy asynchronously; the result is sent over the websocket. Returns 409
+        while another operation on the profile is still running.
+      parameters:
+      - description: Security profile ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Security profile fields
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/request.UpdateSecurityProfile'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: Update security profile
       tags:
       - Security Profile
 schemes:
