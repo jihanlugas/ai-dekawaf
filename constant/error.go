@@ -18,6 +18,7 @@ const (
 	ErrProjectNotAvailable        = "Unable to create security profile service due to the project being either suspended or terminated."
 	ErrCheckProjectAvailability   = "Failed to check project availability"
 
+	ErrTrims                    = "Failed to process request"
 	ErrInvalidRequest           = "Invalid request"
 	ErrMissingSecurityProfileID = "Missing security profile ID"
 

@@ -65,7 +65,7 @@ func (h *Handler) Page(c *gin.Context) {
 	// Trim whitespaces.
 	err = conform.Strings(&req)
 	if err != nil {
-		response.Error(c, http.StatusInternalServerError, "Failed to process request", err, nil)
+		response.Error(c, http.StatusInternalServerError, constant.ErrTrims, err, nil)
 		return
 	}
 
@@ -130,7 +130,7 @@ func (h *Handler) Create(c *gin.Context) {
 	// Trim whitespaces.
 	err = conform.Strings(&req)
 	if err != nil {
-		response.Error(c, http.StatusInternalServerError, "Failed to process request", err, nil)
+		response.Error(c, http.StatusInternalServerError, constant.ErrTrims, err, nil)
 		return
 	}
 
@@ -232,7 +232,7 @@ func (h *Handler) Update(c *gin.Context) {
 		return
 	}
 	if err := conform.Strings(&req); err != nil {
-		response.Error(c, http.StatusInternalServerError, "Failed to process request", err, nil)
+		response.Error(c, http.StatusInternalServerError, constant.ErrTrims, err, nil)
 		return
 	}
 	if err := validator.Validator.Struct(&req); err != nil {
