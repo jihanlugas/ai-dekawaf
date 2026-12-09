@@ -68,14 +68,7 @@ func TestFinishUpdateCertificateCleansUpOldResourcesOnlyAfterSave(t *testing.T) 
 			if len(repo.saved) != 1 {
 				t.Fatalf("saved %d times, want 1", len(repo.saved))
 			}
-			select {
-			case got := <-audit.entries:
-				if got.level != tc.wantLevel || !strings.Contains(got.metadata, tc.wantMessage) {
-					t.Fatalf("audit = %+v, want %s containing %q", got, tc.wantLevel, tc.wantMessage)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("no audit entry")
-			}
+			assertAuditEntry(t, audit, tc.wantLevel, tc.wantMessage)
 		})
 	}
 }
@@ -119,19 +112,21 @@ func shortenApplyPolicyPolling(t *testing.T, timeout time.Duration) {
 	t.Cleanup(func() { applyPolicyPollInterval, applyPolicyTimeout = oldInterval, oldTimeout })
 }
 
+type finishUpdateCase struct {
+	name         string
+	newMode      string
+	updateErr    error
+	taskStatuses []string
+	timeout      time.Duration
+	wantCalls    []string
+	wantMode     string
+	wantLevel    string
+	wantMessage  string
+}
+
 func TestFinishUpdateSecurityProfile(t *testing.T) {
 	const apply = "ApplyPolicy:https://localhost/mgmt/tm/asm/policies/policy-id"
-	cases := []struct {
-		name         string
-		newMode      string
-		updateErr    error
-		taskStatuses []string
-		timeout      time.Duration
-		wantCalls    []string
-		wantMode     string
-		wantLevel    string
-		wantMessage  string
-	}{
+	cases := []finishUpdateCase{
 		{
 			name: "mode changed and applied", newMode: "blocking", taskStatuses: []string{"NEW", "STARTED", "COMPLETED"},
 			wantCalls: []string{"UpdatePolicyEnforcementMode:policy-id:blocking", apply},
@@ -154,42 +149,52 @@ func TestFinishUpdateSecurityProfile(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			timeout := tc.timeout
-			if timeout == 0 {
-				timeout = 5 * time.Second
-			}
-			shortenApplyPolicyPolling(t, timeout)
-			f5Repo := &enforcementF5Repo{updateErr: tc.updateErr, taskStatuses: tc.taskStatuses}
-			repo := &saveResultProfileRepo{}
-			audit := recordingAuditRepo{entries: make(chan auditEntry, 4)}
-			u := &usecase{repo: repo, f5Repo: f5Repo, auditlogRepo: audit}
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Request = httptest.NewRequest("POST", "/", nil)
-			profile := model.SecurityProfile{ID: "id", Name: "profile", EnforcementMode: "transparent",
-				F5PolicyID: "policy-id", Status: model.SecurityProfileStatusPending}
+		t.Run(tc.name, func(t *testing.T) { runFinishUpdateCase(t, tc) })
+	}
+}
 
-			u.finishUpdateSecurityProfile(c, profile, tc.newMode, model.SecurityProfileStatusActive, model.Project{ID: "project"}, model.Auditlog{})
+func runFinishUpdateCase(t *testing.T, tc finishUpdateCase) {
+	t.Helper()
+	timeout := tc.timeout
+	if timeout == 0 {
+		timeout = 5 * time.Second
+	}
+	shortenApplyPolicyPolling(t, timeout)
+	f5Repo := &enforcementF5Repo{updateErr: tc.updateErr, taskStatuses: tc.taskStatuses}
+	repo := &saveResultProfileRepo{}
+	audit := recordingAuditRepo{entries: make(chan auditEntry, 4)}
+	u := &usecase{repo: repo, f5Repo: f5Repo, auditlogRepo: audit}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/", nil)
+	profile := model.SecurityProfile{ID: "id", Name: "profile", EnforcementMode: "transparent",
+		F5PolicyID: "policy-id", Status: model.SecurityProfileStatusPending}
 
-			if !slices.Equal(f5Repo.calls, tc.wantCalls) {
-				t.Fatalf("F5 calls = %v, want %v", f5Repo.calls, tc.wantCalls)
-			}
-			if len(repo.saved) != 1 {
-				t.Fatalf("saved %d times, want 1", len(repo.saved))
-			}
-			saved := repo.saved[0]
-			if saved.EnforcementMode != tc.wantMode || saved.Status != model.SecurityProfileStatusActive {
-				t.Fatalf("saved mode=%s status=%s, want mode=%s status=active", saved.EnforcementMode, saved.Status, tc.wantMode)
-			}
-			select {
-			case got := <-audit.entries:
-				if got.level != tc.wantLevel || !strings.Contains(got.metadata, tc.wantMessage) {
-					t.Fatalf("audit = %+v, want %s containing %q", got, tc.wantLevel, tc.wantMessage)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("no audit entry")
-			}
-		})
+	u.finishUpdateSecurityProfile(c, profile, tc.newMode, model.SecurityProfileStatusActive, model.Project{ID: "project"}, model.Auditlog{})
+
+	if !slices.Equal(f5Repo.calls, tc.wantCalls) {
+		t.Fatalf("F5 calls = %v, want %v", f5Repo.calls, tc.wantCalls)
+	}
+	if len(repo.saved) != 1 {
+		t.Fatalf("saved %d times, want 1", len(repo.saved))
+	}
+	saved := repo.saved[0]
+	if saved.EnforcementMode != tc.wantMode || saved.Status != model.SecurityProfileStatusActive {
+		t.Fatalf("saved mode=%s status=%s, want mode=%s status=active", saved.EnforcementMode, saved.Status, tc.wantMode)
+	}
+	assertAuditEntry(t, audit, tc.wantLevel, tc.wantMessage)
+}
+
+// assertAuditEntry waits for the next audit entry and checks its level and that
+// its metadata contains wantMessage.
+func assertAuditEntry(t *testing.T, audit recordingAuditRepo, wantLevel, wantMessage string) {
+	t.Helper()
+	select {
+	case got := <-audit.entries:
+		if got.level != wantLevel || !strings.Contains(got.metadata, wantMessage) {
+			t.Fatalf("audit = %+v, want %s containing %q", got, wantLevel, wantMessage)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no audit entry")
 	}
 }
 
