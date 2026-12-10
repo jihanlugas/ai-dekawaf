@@ -27,6 +27,7 @@ type Usecase interface {
 	UpdateSecurityProfile(c *gin.Context, id string, req request.UpdateSecurityProfile) (processing bool, err error)
 	GetSecurityProfile(c *gin.Context, id string) (mSecurityProfile model.SecurityProfile, err error)
 	DeleteSecurityProfile(c *gin.Context, id string) (err error)
+	WhitelistUsecase
 }
 
 type usecase struct {
@@ -122,6 +123,7 @@ func (u *usecase) CreateSecurityProfile(c *gin.Context, req request.CreateSecuri
 		EnforcementMode: req.EnforcementMode,
 		BotProtection:   req.BotProtection,
 		Status:          model.SecurityProfileStatusPending,
+		WhitelistState:  model.WhitelistStateNone,
 		CreatedAt:       time.Now(),
 	}
 	err = u.repo.Create(mSecurityProfile)
@@ -264,6 +266,14 @@ func (u *usecase) finishCreateSecurityProfile(
 	err = u.repo.Save(mSecurityProfile)
 	if err != nil {
 		fmt.Printf("saveSecurityProfile %v\n", err)
+	}
+	// Save leaves the whitelist columns out, so the started learning period is
+	// recorded separately.
+	if mSecurityProfile.WhitelistState == model.WhitelistStateLearning {
+		err = u.repo.SetWhitelistState(mSecurityProfile.ID, model.WhitelistStateLearning)
+		if err != nil {
+			go u.auditlogRepo.ErrorToLog(mLog, constant.AuditMethodStartWhitelistLearning, err.Error())
+		}
 	}
 }
 

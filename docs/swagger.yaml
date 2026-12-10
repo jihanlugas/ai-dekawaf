@@ -1,5 +1,62 @@
 basePath: /core/dekawaf
 definitions:
+  model.WhitelistIP:
+    properties:
+      addedBy:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: string
+      ipAddress:
+        type: string
+      securityProfileId:
+        type: string
+      source:
+        $ref: '#/definitions/model.WhitelistIPSource'
+      supportId:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  model.WhitelistIPSource:
+    enum:
+    - learning
+    - manual
+    - smart_resolve
+    type: string
+    x-enum-varnames:
+    - WhitelistIPSourceLearning
+    - WhitelistIPSourceManual
+    - WhitelistIPSourceSmartResolve
+  model.WhitelistState:
+    enum:
+    - none
+    - learning
+    - enforced
+    type: string
+    x-enum-varnames:
+    - WhitelistStateNone
+    - WhitelistStateLearning
+    - WhitelistStateEnforced
+  request.AddWhitelistIP:
+    properties:
+      ipAddress:
+        type: string
+    required:
+    - ipAddress
+    type: object
+  request.SmartResolveWhitelistIP:
+    properties:
+      supportId:
+        description: |-
+          SupportID is the support ID shown on the F5 blocking page. F5 uses it as
+          the ID of the logged request.
+        maxLength: 30
+        type: string
+    required:
+    - supportId
+    type: object
   request.UpdateSecurityProfile:
     properties:
       description:
@@ -22,6 +79,27 @@ definitions:
         type: string
       status:
         type: boolean
+    type: object
+  response.WhitelistIPPage:
+    properties:
+      dataPerPage:
+        type: integer
+      learningEndsAt:
+        type: string
+      learningStartedAt:
+        type: string
+      list:
+        items:
+          type: object
+        type: array
+      page:
+        type: integer
+      totalData:
+        type: integer
+      totalPage:
+        type: integer
+      whitelistState:
+        $ref: '#/definitions/model.WhitelistState'
     type: object
 host: ai.cloudeka.id
 info:
@@ -407,6 +485,227 @@ paths:
       summary: Update security profile
       tags:
       - Security Profile
+  /security-profile/{id}/whitelist:
+    get:
+      description: 'Whitelisted IPs of a security profile, 10 per page by default,
+        with the whitelist state: none (no learning period), learning (every IP may
+        access the domain and is added to the whitelist; learningEndsAt is empty until
+        the first IP is recorded, then 7 days later) or enforced (only whitelisted
+        IPs may access the domain).'
+      parameters:
+      - description: Security profile ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - example: 10
+        in: query
+        name: limit
+        type: integer
+      - example: 1
+        in: query
+        name: page
+        type: integer
+      - description: |-
+          Search matches the IP address. IPv6 addresses contain ':', which the
+          specialchar rule rejects, so xss_clean is used.
+        in: query
+        maxLength: 45
+        name: search
+        type: string
+      - example: ""
+        in: query
+        name: sortField
+        type: string
+      - example: ""
+        in: query
+        name: sortOrder
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/response.WhitelistIPPage'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: Get whitelisted IPs
+      tags:
+      - Whitelist IP
+    post:
+      consumes:
+      - application/json
+      description: Super Admin only. Adds an IPv4 or IPv6 address. An enforced whitelist
+        is updated on F5 before the response.
+      parameters:
+      - description: Security profile ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: IP address
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/request.AddWhitelistIP'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.WhitelistIP'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: Add a whitelisted IP
+      tags:
+      - Whitelist IP
+  /security-profile/{id}/whitelist/{ipId}/delete:
+    post:
+      description: Super Admin only. The last IP of an enforced whitelist cannot be
+        deleted. A deleted IP is not added again by the learning period.
+      parameters:
+      - description: Security profile ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Whitelisted IP ID
+        in: path
+        name: ipId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: Delete a whitelisted IP
+      tags:
+      - Whitelist IP
+  /security-profile/{id}/whitelist/smart-resolve:
+    post:
+      consumes:
+      - application/json
+      description: Super Admin only. Looks up the request with the support ID from
+        the F5 blocking page and whitelists its client IP.
+      parameters:
+      - description: Security profile ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Support ID
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/request.SmartResolveWhitelistIP'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.WhitelistIP'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: Whitelist the IP of a blocked request
+      tags:
+      - Whitelist IP
 schemes:
 - https
 securityDefinitions:

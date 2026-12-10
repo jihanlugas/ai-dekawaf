@@ -70,6 +70,16 @@ type Repository interface {
 	DeleteNode(ctx context.Context, fullpath string) (err error)
 	DeleteCertOrChain(ctx context.Context, fullpath string) (err error)
 	DeleteKey(ctx context.Context, fullpath string) (err error)
+
+	// Whitelist IP (SRS FR-DWAF-0035).
+	PatchVSSecurity(ctx context.Context, fullpath string, req request.F5PatchVSSecurity) (data response.F5VS, err error)
+	ListASMEventRequests(ctx context.Context, query request.F5ASMEventQuery) (data response.F5ListASMEventRequests, err error)
+	GetASMEventRequest(ctx context.Context, id string) (data response.F5ASMEventRequest, err error)
+	CreateAddressList(ctx context.Context, req request.F5CreateAddressList) (data response.F5AddressList, err error)
+	UpdateAddressList(ctx context.Context, fullpath string, req request.F5UpdateAddressList) (data response.F5AddressList, err error)
+	DeleteAddressList(ctx context.Context, fullpath string) (err error)
+	CreateFirewallPolicy(ctx context.Context, req request.F5CreateFirewallPolicy) (data response.F5FirewallPolicy, err error)
+	DeleteFirewallPolicy(ctx context.Context, fullpath string) (err error)
 }
 
 // ErrNotFound is returned when F5 responds with 404 for the requested resource.
@@ -120,6 +130,9 @@ const (
 	pathApplyPolicyTask  = "/mgmt/tm/asm/tasks/apply-policy"
 	pathLTMVirtual       = "/mgmt/tm/ltm/virtual/%s"
 	pathClientSSLProfile = "/mgmt/tm/ltm/profile/client-ssl/%s"
+	pathASMEventRequests = "/mgmt/tm/asm/events/requests"
+	pathAddressList      = "/mgmt/tm/security/firewall/address-list"
+	pathFirewallPolicy   = "/mgmt/tm/security/firewall/policy"
 )
 
 // f5URL returns F5_URL followed by the formatted REST path.

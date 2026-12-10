@@ -25,6 +25,8 @@ type recordingF5Repo struct {
 	calls  []f5Call
 	// nodes is what ListNode returns: the nodes that already exist on F5.
 	nodes []response.F5CreateNode
+	// logProfiles is the securityLogProfiles GetVS returns.
+	logProfiles []string
 }
 
 var randomSuffix = regexp.MustCompile(`-[0-9a-f]{8}`)
@@ -134,4 +136,12 @@ func (r *recordingF5Repo) AttachBotDefenseToVSProfile(
 
 func (r *recordingF5Repo) ApplyPolicy(_ context.Context, req request.F5ApplyPolicy) (response.F5ApplyPolicy, error) {
 	return response.F5ApplyPolicy{ID: "task-1", Status: applyPolicyCompleted}, r.record("ApplyPolicy", req)
+}
+
+func (r *recordingF5Repo) GetVS(_ context.Context, path string) (response.F5VS, error) {
+	return response.F5VS{SecurityLogProfiles: r.logProfiles}, r.record("GetVS", path)
+}
+
+func (r *recordingF5Repo) PatchVSSecurity(_ context.Context, path string, req request.F5PatchVSSecurity) (response.F5VS, error) {
+	return response.F5VS{}, r.record("PatchVSSecurity", path, req)
 }

@@ -234,3 +234,40 @@ func TestCreateF5SecurityProfileReusesExistingNode(t *testing.T) {
 		t.Fatalf("profile node = %q (%q), want /Common/shared-node", profile.F5NodeFullPath, profile.NodeName)
 	}
 }
+
+// With a learning log profile configured, a new profile starts its Whitelist IP
+// learning period: the log profile is added to the virtual server next to the
+// bot defense log profile, which PATCH would otherwise remove.
+func TestCreateF5SecurityProfileStartsLearningPeriod(t *testing.T) {
+	t.Setenv("F5_LEARNING_LOG_PROFILE", "/Common/Log all requests")
+	req := createRequest(t)
+	req.BotProtection = true
+	repo := &recordingF5Repo{failAt: -1, logProfiles: []string{"/Common/local-bot-defense"}}
+	profile, err := runCreateF5(t, repo, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := repo.calls[len(repo.calls)-2:]
+	if callNames(last) != "GetVS PatchVSSecurity" {
+		t.Fatalf("calls = %s, want GetVS PatchVSSecurity last", callNames(repo.calls))
+	}
+	want := `["/Common/my-profile-vs",{"securityLogProfiles":["/Common/local-bot-defense","/Common/Log all requests"]}]`
+	if last[1].Arg != want {
+		t.Fatalf("PatchVSSecurity = %s, want %s", last[1].Arg, want)
+	}
+	if profile.WhitelistState != model.WhitelistStateLearning || profile.LearningStartedAt != nil {
+		t.Fatalf("whitelist = %s started %v, want learning without a start", profile.WhitelistState, profile.LearningStartedAt)
+	}
+}
+
+func TestCreateF5SecurityProfileWithoutLearningLogProfile(t *testing.T) {
+	t.Setenv("F5_LEARNING_LOG_PROFILE", "")
+	repo := &recordingF5Repo{failAt: -1}
+	profile, err := runCreateF5(t, repo, createRequest(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(callNames(repo.calls), "PatchVSSecurity") || profile.WhitelistState != model.WhitelistStateNone {
+		t.Fatalf("calls = %s, state %s; want no learning period", callNames(repo.calls), profile.WhitelistState)
+	}
+}

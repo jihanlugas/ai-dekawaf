@@ -54,6 +54,17 @@ type Repository interface {
 	Delete(data model.SecurityProfile) error
 	DeleteByID(id string) error
 	CountOtherByNodeFullPath(nodeFullPath, excludeID string) (int64, error)
+	SetWhitelistState(id string, state model.WhitelistState) error
+	WhitelistRepository
+}
+
+// whitelistColumns are written only by the Whitelist IP code (SetWhitelistState
+// and the whitelist worker). Save leaves them out: the security profile
+// operations save a profile they loaded earlier, and writing these columns
+// back would undo what the worker recorded in the meantime.
+var whitelistColumns = []string{
+	"whitelist_state", "learning_started_at", "learning_ends_at", "last_polled_at",
+	"f5_address_list_full_path", "f5_firewall_policy_full_path",
 }
 
 type repository struct {
@@ -133,8 +144,20 @@ func (r *repository) Delete(data model.SecurityProfile) error {
 	return r.db.Delete(&data).Error
 }
 
+// DeleteByID deletes the profile and its whitelisted IPs.
 func (r *repository) DeleteByID(id string) error {
-	return r.db.Delete(&model.SecurityProfile{}, "id = ?", id).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		err := tx.Delete(&model.WhitelistIP{}, "security_profile_id = ?", id).Error
+		if err != nil {
+			return err
+		}
+		return tx.Delete(&model.SecurityProfile{}, "id = ?", id).Error
+	})
+}
+
+// SetWhitelistState sets the Whitelist IP state of a profile.
+func (r *repository) SetWhitelistState(id string, state model.WhitelistState) error {
+	return r.db.Model(&model.SecurityProfile{}).Where("id = ?", id).Update("whitelist_state", state).Error
 }
 
 // CountOtherByNodeFullPath counts the profiles, other than excludeID, that use
@@ -151,8 +174,9 @@ func (r *repository) Updates(data model.SecurityProfile) error {
 	return r.db.Updates(&data).Error
 }
 
+// Save writes every column except whitelistColumns.
 func (r *repository) Save(data model.SecurityProfile) error {
-	return r.db.Save(&data).Error
+	return r.db.Omit(whitelistColumns...).Save(&data).Error
 }
 
 func NewRepository(db *gorm.DB) Repository {

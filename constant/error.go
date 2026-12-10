@@ -8,6 +8,16 @@ var (
 	// ErrSecurityProfilePending is returned when another operation on the
 	// security profile is still running.
 	ErrSecurityProfilePending = errors.New("security profile is still being processed, please try again later")
+
+	// Whitelist IP errors returned to the client.
+	ErrWhitelistIPExists       = errors.New("IP address is already whitelisted")
+	ErrWhitelistIPNotFound     = errors.New("whitelisted IP address not found")
+	ErrWhitelistLastIP         = errors.New("the last whitelisted IP cannot be deleted while the whitelist is enforced, because every visitor would be blocked")
+	ErrWhitelistNotAvailable   = errors.New("whitelist is not available for this security profile")
+	ErrSupportIDNotFound       = errors.New("no request with this support ID was found")
+	ErrSupportIDOtherProfile   = errors.New("the request with this support ID does not belong to this security profile")
+	ErrSuperAdminOnly          = errors.New("only a Super Admin can change the whitelist")
+	ErrInvalidWhitelistAddress = errors.New("invalid IP address")
 )
 
 const (
