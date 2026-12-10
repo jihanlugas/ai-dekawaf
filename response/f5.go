@@ -150,6 +150,13 @@ type F5CreateNode struct {
 	State     string `json:"state"`
 }
 
+// F5ListNode is the node collection returned by GET /mgmt/tm/ltm/node.
+type F5ListNode struct {
+	Kind     string         `json:"kind"`
+	SelfLink string         `json:"selfLink"`
+	Items    []F5CreateNode `json:"items"`
+}
+
 type F5CreatePool struct {
 	Kind                   string `json:"kind"`
 	Name                   string `json:"name"`

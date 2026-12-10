@@ -92,13 +92,21 @@ type F5ActiveSNI struct {
 }
 
 type F5CreateVS struct {
-	Name        string        `json:"name"`
-	Partition   string        `json:"partition"`
-	Destination string        `json:"destination"`
-	Mask        string        `json:"mask"`
-	IPProtocol  string        `json:"ipProtocol"`
-	Pool        string        `json:"pool"`
-	Profiles    []F5VSProfile `json:"profiles"`
+	Name                     string                     `json:"name"`
+	Partition                string                     `json:"partition"`
+	Destination              string                     `json:"destination"`
+	Mask                     string                     `json:"mask"`
+	IPProtocol               string                     `json:"ipProtocol"`
+	Pool                     string                     `json:"pool"`
+	SourceAddressTranslation F5SourceAddressTranslation `json:"sourceAddressTranslation"`
+	Profiles                 []F5VSProfile              `json:"profiles"`
+}
+
+// F5SourceAddressTranslation is the SNAT setting of a virtual server.
+// "automap" makes F5 use its own self IP as the source address towards the pool,
+// so the origin server replies through F5 wherever it is hosted.
+type F5SourceAddressTranslation struct {
+	Type string `json:"type"`
 }
 
 type F5VSProfile struct {

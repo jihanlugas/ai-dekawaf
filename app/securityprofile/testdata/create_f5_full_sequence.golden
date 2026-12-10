@@ -1,3 +1,4 @@
+ListNode	null
 CreateNode	[{"name":"my-profile-node","address":"203.0.113.20"}]
 CreatePool	[{"name":"my-profile-pool","members":[{"name":"/Common/my-profile-node:443"}]}]
 Upload	["my-profile-SUFFIX.crt","cert-pem"]
@@ -8,7 +9,7 @@ Upload	["my-profile-SUFFIX.key","key-pem"]
 InstallKey	[{"command":"install","name":"my-profile-SUFFIX.key","from-local-file":"/var/upload/my-profile-SUFFIX.key"}]
 CreateSslSecurityProfile	[{"name":"my-profile-client-ssl","defaultsFrom":"clientssl","certKeyChain":[{"name":"my-profile","cert":"my-profile-SUFFIX.crt","key":"my-profile-SUFFIX.key","chain":"my-profile-SUFFIX-chain.crt"}]}]
 ActiveSNI	["/Common/my-profile-client-ssl",{"serverName":"example.com","sniDefault":"true"}]
-CreateVS	[{"name":"my-profile-vs","partition":"Common","destination":"192.0.2.10:443","mask":"255.255.255.255","ipProtocol":"tcp","pool":"/Common/my-profile-pool","profiles":[{"name":"tcp","context":"all"},{"name":"/Common/my-profile-client-ssl","context":"clientside"}]}]
+CreateVS	[{"name":"my-profile-vs","partition":"Common","destination":"192.0.2.10:443","mask":"255.255.255.255","ipProtocol":"tcp","pool":"/Common/my-profile-pool","sourceAddressTranslation":{"type":"automap"},"profiles":[{"name":"tcp","context":"all"},{"name":"http","context":"all"},{"name":"/Common/my-profile-client-ssl","context":"clientside"},{"name":"/Common/serverssl-insecure-compatible","context":"serverside"}]}]
 CreateSecurityPolicy	[{"name":"my-profile-policy","applicationLanguage":"auto-detect","enforcementMode":"blocking","caseInsensitive":false,"protocolIndependent":false,"active":true,"policyBuilderEnabled":true}]
 AssignSecurityPolicyToVS	["policy-id",{"virtualServers":["/Common/my-profile-vs"]}]
 AssignServerTecnologyToSecurityPolicy	["policy-id",{"serverTechnologyReference":{"link":"https://f5/tech/1"}}]

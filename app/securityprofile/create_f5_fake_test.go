@@ -23,6 +23,8 @@ type recordingF5Repo struct {
 	f5.Repository
 	failAt int
 	calls  []f5Call
+	// nodes is what ListNode returns: the nodes that already exist on F5.
+	nodes []response.F5CreateNode
 }
 
 var randomSuffix = regexp.MustCompile(`-[0-9a-f]{8}`)
@@ -42,6 +44,10 @@ func (r *recordingF5Repo) record(name string, args ...any) error {
 
 func (r *recordingF5Repo) CreateNode(_ context.Context, req request.F5CreateNode) (response.F5CreateNode, error) {
 	return response.F5CreateNode{FullPath: "/Common/" + req.Name}, r.record("CreateNode", req)
+}
+
+func (r *recordingF5Repo) ListNode(_ context.Context) (response.F5ListNode, error) {
+	return response.F5ListNode{Items: r.nodes}, r.record("ListNode")
 }
 
 func (r *recordingF5Repo) CreatePool(_ context.Context, req request.F5CreatePool) (response.F5CreatePool, error) {

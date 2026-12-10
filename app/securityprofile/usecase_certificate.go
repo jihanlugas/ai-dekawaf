@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"path/filepath"
 	"slices"
@@ -342,18 +343,66 @@ func f5PoolName(profileName string) string {
 	return fmt.Sprintf("%s-pool", helper.Slugify(profileName))
 }
 
-// createF5Pool creates the node and a pool with that node as its member.
-func (u *usecase) createF5Pool(c *gin.Context, req request.CreateSecurityProfile, p *model.SecurityProfile) error {
-	node, err := helper.LogF5Request("CreateNode", func() (response.F5CreateNode, error) {
+// nodeAddress strips the route domain suffix ("%1") F5 may add to an address.
+func nodeAddress(address string) string {
+	before, _, _ := strings.Cut(address, "%")
+	return before
+}
+
+// findF5Node returns the F5 node that has the given address, if there is one.
+func (u *usecase) findF5Node(c *gin.Context, address string) (node response.F5CreateNode, found bool, err error) {
+	nodes, err := helper.LogF5Request("ListNode", func() (response.F5ListNode, error) {
+		return u.f5Repo.ListNode(c)
+	})
+	if err != nil {
+		return node, false, err
+	}
+	for _, item := range nodes.Items {
+		if nodeAddress(item.Address) == address {
+			return item, true, nil
+		}
+	}
+	return node, false, nil
+}
+
+// ensureF5Node returns the node for the origin address, creating it when F5 has
+// none. F5 allows only one node per address, and several profiles may use the
+// same origin (for example domains on one shared hosting server), so an
+// existing node is reused instead of failing with "address already exists".
+func (u *usecase) ensureF5Node(c *gin.Context, req request.CreateSecurityProfile) (response.F5CreateNode, error) {
+	node, found, err := u.findF5Node(c, req.Node)
+	if err != nil {
+		return node, err
+	}
+	if found {
+		return node, nil
+	}
+	created, err := helper.LogF5Request("CreateNode", func() (response.F5CreateNode, error) {
 		return u.f5Repo.CreateNode(c, request.F5CreateNode{
 			Name:    f5NodeName(req.Name),
 			Address: req.Node,
 		})
 	})
+	if err == nil {
+		return created, nil
+	}
+	// Another profile may have created a node for this address in the meantime.
+	node, found, findErr := u.findF5Node(c, req.Node)
+	if findErr == nil && found {
+		return node, nil
+	}
+	return created, err
+}
+
+// createF5Pool gets the node of the origin server and creates a pool with that
+// node as its member, on the origin port req.Port.
+func (u *usecase) createF5Pool(c *gin.Context, req request.CreateSecurityProfile, p *model.SecurityProfile) error {
+	node, err := u.ensureF5Node(c, req)
 	if err != nil {
 		return err
 	}
 	p.F5NodeFullPath = node.FullPath
+	p.NodeName = node.Name
 
 	pool, err := helper.LogF5Request("CreatePool", func() (response.F5CreatePool, error) {
 		return u.f5Repo.CreatePool(c, request.F5CreatePool{
@@ -430,29 +479,54 @@ func (u *usecase) createF5ClientSSL(
 	return err
 }
 
-// createF5VirtualServer creates the virtual server in front of the pool, using
-// the client SSL profile.
+// Virtual server settings shared by every security profile.
+const (
+	// f5VirtualServerPort is the port visitors connect to. The virtual server
+	// always terminates HTTPS with the client SSL profile, so it listens on 443
+	// whatever port the origin server uses.
+	f5VirtualServerPort = "443"
+	// f5OriginHTTPSPort is the origin port that needs TLS from F5 to the origin.
+	f5OriginHTTPSPort = "443"
+	// f5ServerSSLProfile re-encrypts traffic to an HTTPS origin (WI V2.0 A.6).
+	// It does not verify the origin certificate, so origins with self-signed
+	// certificates keep working.
+	f5ServerSSLProfile = "/Common/serverssl-insecure-compatible"
+	// f5SNATAutomap makes F5 use its own address towards the origin, so the
+	// origin replies through F5 even when it is hosted outside the F5 network.
+	f5SNATAutomap = "automap"
+)
+
+// f5VirtualServerProfiles lists the profiles of a profile's virtual server:
+// TCP, HTTP (needed by the ASM security policy to inspect requests), the
+// client SSL profile and, for an HTTPS origin, the server SSL profile.
+func f5VirtualServerProfiles(clientSSLFullPath, originPort string) []request.F5VSProfile {
+	profiles := []request.F5VSProfile{
+		{Name: "tcp", Context: "all"},
+		{Name: "http", Context: "all"},
+		{Name: clientSSLFullPath, Context: "clientside"},
+	}
+	if originPort == f5OriginHTTPSPort {
+		profiles = append(profiles, request.F5VSProfile{Name: f5ServerSSLProfile, Context: "serverside"})
+	}
+	return profiles
+}
+
+// createF5VirtualServer creates the HTTPS virtual server in front of the pool.
+// req.Port is the origin port: it is used by the pool member, not by the
+// virtual server, which always listens on f5VirtualServerPort.
 func (u *usecase) createF5VirtualServer(
 	c *gin.Context, req request.CreateSecurityProfile, p *model.SecurityProfile,
 ) error {
 	vs, err := helper.LogF5Request("CreateVS", func() (response.F5VS, error) {
 		return u.f5Repo.CreateVS(c, request.F5CreateVS{
-			Name:        fmt.Sprintf("%s-vs", helper.Slugify(req.Name)),
-			Partition:   "Common",
-			Destination: fmt.Sprintf("%s:%s", req.Destination, req.Port),
-			Mask:        "255.255.255.255",
-			IPProtocol:  "tcp",
-			Pool:        p.F5PoolFullPath,
-			Profiles: []request.F5VSProfile{
-				{
-					Name:    "tcp",
-					Context: "all",
-				},
-				{
-					Name:    p.F5ClientSSLFullPath,
-					Context: "clientside",
-				},
-			},
+			Name:                     fmt.Sprintf("%s-vs", helper.Slugify(req.Name)),
+			Partition:                "Common",
+			Destination:              fmt.Sprintf("%s:%s", req.Destination, f5VirtualServerPort),
+			Mask:                     "255.255.255.255",
+			IPProtocol:               "tcp",
+			Pool:                     p.F5PoolFullPath,
+			SourceAddressTranslation: request.F5SourceAddressTranslation{Type: f5SNATAutomap},
+			Profiles:                 f5VirtualServerProfiles(p.F5ClientSSLFullPath, req.Port),
 		})
 	})
 	if err != nil {
@@ -568,6 +642,20 @@ func deleteF5Resource(name, path string, del func() error) error {
 	return nil
 }
 
+// deleteF5NodeIfUnused deletes the profile's node unless another profile still
+// uses it: profiles with the same origin address share one node (see ensureF5Node).
+func (u *usecase) deleteF5NodeIfUnused(c *gin.Context, m *model.SecurityProfile) error {
+	others, err := u.repo.CountOtherByNodeFullPath(m.F5NodeFullPath, m.ID)
+	if err != nil {
+		return err
+	}
+	if others > 0 {
+		log.Printf("[F5] keep node %s: used by %d other security profile(s)", m.F5NodeFullPath, others)
+		return nil
+	}
+	return u.f5Repo.DeleteNode(c, m.F5NodeFullPath)
+}
+
 // deleteF5SecurityProfile removes F5 resources in the reverse order of creation.
 // The Virtual Server goes first because it holds the policy assignment.
 // After each resource is deleted, its F5 path is cleared in the database so a
@@ -585,7 +673,7 @@ func (u *usecase) deleteF5SecurityProfile(c *gin.Context, m *model.SecurityProfi
 		{"DeleteChain", &m.F5ChainPath, func() error { return u.f5Repo.DeleteCertOrChain(c, m.F5ChainPath) }},
 		{"DeleteCert", &m.F5CertificatePath, func() error { return u.f5Repo.DeleteCertOrChain(c, m.F5CertificatePath) }},
 		{"DeletePool", &m.F5PoolFullPath, func() error { return u.f5Repo.DeletePool(c, m.F5PoolFullPath) }},
-		{"DeleteNode", &m.F5NodeFullPath, func() error { return u.f5Repo.DeleteNode(c, m.F5NodeFullPath) }},
+		{"DeleteNode", &m.F5NodeFullPath, func() error { return u.deleteF5NodeIfUnused(c, m) }},
 	}
 	for _, step := range steps {
 		if *step.field == "" {

@@ -65,3 +65,22 @@ func TestCreateSecurityProfileFieldLength(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateSecurityProfilePort(t *testing.T) {
+	cases := []struct {
+		port    string
+		wantErr bool
+	}{
+		{"80", false}, {"443", false}, {"8080", true}, {"", true},
+	}
+	for _, tc := range cases {
+		t.Run("port "+tc.port, func(t *testing.T) {
+			req := validCreateSecurityProfile()
+			req.Port = tc.port
+			errs := validator.MapValidationErrors(validator.Validator.Struct(req))
+			if _, got := errs["Port"]; got != tc.wantErr {
+				t.Fatalf("port %q: error = %v, want error %v (all errors: %v)", tc.port, got, tc.wantErr, errs)
+			}
+		})
+	}
+}
