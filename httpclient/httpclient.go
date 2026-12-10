@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -100,17 +101,67 @@ func do(ctx context.Context, req Request) (*Response, error) {
 	}, nil
 }
 
+// redactedValue replaces the value of a sensitive field in logged bodies.
+const redactedValue = "[REDACTED]"
+
+// sensitiveKeys are JSON field names whose string values must never be logged,
+// compared case-insensitively. They cover the F5 login request (password) and
+// its response (token.token), which would otherwise print credentials.
+var sensitiveKeys = map[string]bool{
+	"password":     true,
+	"passphrase":   true,
+	"token":        true,
+	"refreshtoken": true,
+	"secret":       true,
+	"apikey":       true,
+}
+
+// redact returns v with the string values of sensitive keys replaced. Objects
+// under a sensitive key are walked rather than replaced, so non-secret fields
+// such as a token's expiration stay visible.
+func redact(v interface{}) interface{} {
+	switch value := v.(type) {
+	case map[string]interface{}:
+		for key, field := range value {
+			if _, isString := field.(string); isString && sensitiveKeys[strings.ToLower(key)] {
+				value[key] = redactedValue
+				continue
+			}
+			value[key] = redact(field)
+		}
+		return value
+	case []interface{}:
+		for i, item := range value {
+			value[i] = redact(item)
+		}
+		return value
+	default:
+		return v
+	}
+}
+
+// formatBody returns body for logging: JSON is indented with sensitive values
+// redacted. A body that is not JSON is not logged at all, because it cannot be
+// redacted safely.
 func formatBody(body []byte) string {
 	if len(body) == 0 {
 		return "(empty)"
 	}
 
-	var prettyBody bytes.Buffer
-	if err := json.Indent(&prettyBody, body, "", "  "); err == nil {
-		return prettyBody.String()
+	// UseNumber keeps large numbers (such as F5 microsecond timestamps) as written.
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var parsed interface{}
+	err := decoder.Decode(&parsed)
+	if err != nil {
+		return fmt.Sprintf("(non-JSON body, %d bytes)", len(body))
 	}
 
-	return string(body)
+	pretty, err := json.MarshalIndent(redact(parsed), "", "  ")
+	if err != nil {
+		return fmt.Sprintf("(unloggable body, %d bytes)", len(body))
+	}
+	return string(pretty)
 }
 
 func Get(ctx context.Context, url string, headers map[string]string) (*Response, error) {
