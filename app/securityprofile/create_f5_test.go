@@ -3,6 +3,7 @@ package securityprofile
 import (
 	"ai-dekawaf/model"
 	"ai-dekawaf/request"
+	"ai-dekawaf/response"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -104,13 +105,13 @@ func TestCreateF5SecurityProfileWithoutChainOrBotProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "CreateNode CreatePool Upload InstallCertOrChain Upload InstallKey CreateSslSecurityProfile " +
+	want := "ListNode CreateNode CreatePool Upload InstallCertOrChain Upload InstallKey CreateSslSecurityProfile " +
 		"ActiveSNI CreateVS CreateSecurityPolicy AssignSecurityPolicyToVS SetLearningModePolicy ApplyPolicy"
 	if got := callNames(repo.calls); got != want {
 		t.Fatalf("calls = %s\nwant    %s", got, want)
 	}
-	if !strings.Contains(repo.calls[6].Arg, `"chain":""`) || profile.F5ChainPath != "" {
-		t.Fatalf("expected no chain: %s, chain path %q", repo.calls[6].Arg, profile.F5ChainPath)
+	if !strings.Contains(repo.calls[7].Arg, `"chain":""`) || profile.F5ChainPath != "" {
+		t.Fatalf("expected no chain: %s, chain path %q", repo.calls[7].Arg, profile.F5ChainPath)
 	}
 }
 
@@ -122,7 +123,7 @@ func TestCreateF5SecurityProfileTransparentPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := repo.calls[9]
+	policy := repo.calls[10]
 	if policy.Name != "CreateSecurityPolicy" || !strings.Contains(policy.Arg, `"enforcementMode":"transparent"`) {
 		t.Fatalf("policy call = %+v", policy)
 	}
@@ -145,12 +146,12 @@ func TestCreateF5SecurityProfileKeepsCreatedPathsOnFailure(t *testing.T) {
 		failAt int
 		want   []string
 	}{
-		{"CreatePool fails", 1, []string{node, "", "", "", "", "", "", "", ""}},
-		{"ActiveSNI fails", 7, []string{node, pool, cert, "", key, ssl, "", "", ""}},
-		{"CreateVS fails", 8, []string{node, pool, cert, "", key, ssl, "", "", ""}},
-		{"AssignSecurityPolicyToVS fails", 10,
+		{"CreatePool fails", 2, []string{node, "", "", "", "", "", "", "", ""}},
+		{"ActiveSNI fails", 8, []string{node, pool, cert, "", key, ssl, "", "", ""}},
+		{"CreateVS fails", 9, []string{node, pool, cert, "", key, ssl, "", "", ""}},
+		{"AssignSecurityPolicyToVS fails", 11,
 			[]string{node, pool, cert, "", key, ssl, vs, "/Common/my-profile-policy", "policy-id"}},
-		{"ApplyPolicy fails", 12,
+		{"ApplyPolicy fails", 13,
 			[]string{node, pool, cert, "", key, ssl, vs, "/Common/my-profile-policy", "policy-id"}},
 	}
 	for _, tc := range cases {
@@ -168,5 +169,68 @@ func TestCreateF5SecurityProfileKeepsCreatedPathsOnFailure(t *testing.T) {
 				t.Fatalf("paths = %q\nwant    %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// findCall returns the first recorded call with the given name.
+func findCall(t *testing.T, calls []f5Call, name string) f5Call {
+	t.Helper()
+	for _, c := range calls {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("no %s call in %s", name, callNames(calls))
+	return f5Call{}
+}
+
+// The virtual server always listens on 443 with SNAT and an HTTP profile;
+// req.Port is the origin port, so an HTTP origin gets no server SSL profile.
+func TestCreateF5SecurityProfileHTTPOrigin(t *testing.T) {
+	req := createRequest(t)
+	req.Port = "80"
+	repo := &recordingF5Repo{failAt: -1}
+	_, err := runCreateF5(t, repo, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := findCall(t, repo.calls, "CreatePool")
+	if !strings.Contains(pool.Arg, `"name":"/Common/my-profile-node:80"`) {
+		t.Fatalf("pool member must use the origin port 80: %s", pool.Arg)
+	}
+	vs := findCall(t, repo.calls, "CreateVS")
+	for _, want := range []string{
+		`"destination":"192.0.2.10:443"`,
+		`"sourceAddressTranslation":{"type":"automap"}`,
+		`{"name":"http","context":"all"}`,
+	} {
+		if !strings.Contains(vs.Arg, want) {
+			t.Errorf("CreateVS missing %s: %s", want, vs.Arg)
+		}
+	}
+	if strings.Contains(vs.Arg, "serverside") {
+		t.Errorf("HTTP origin must not get a server SSL profile: %s", vs.Arg)
+	}
+}
+
+// F5 allows one node per address, so a profile whose origin address already has
+// a node reuses it instead of creating one.
+func TestCreateF5SecurityProfileReusesExistingNode(t *testing.T) {
+	repo := &recordingF5Repo{failAt: -1, nodes: []response.F5CreateNode{
+		{Name: "other", FullPath: "/Common/other", Address: "198.51.100.1"},
+		{Name: "shared-node", FullPath: "/Common/shared-node", Address: "203.0.113.20%0"},
+	}}
+	profile, err := runCreateF5(t, repo, createRequest(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := callNames(repo.calls[:2]); got != "ListNode CreatePool" {
+		t.Fatalf("calls = %s, want ListNode CreatePool without CreateNode", callNames(repo.calls))
+	}
+	if !strings.Contains(repo.calls[1].Arg, `"name":"/Common/shared-node:443"`) {
+		t.Fatalf("pool must use the existing node: %s", repo.calls[1].Arg)
+	}
+	if profile.F5NodeFullPath != "/Common/shared-node" || profile.NodeName != "shared-node" {
+		t.Fatalf("profile node = %q (%q), want /Common/shared-node", profile.F5NodeFullPath, profile.NodeName)
 	}
 }

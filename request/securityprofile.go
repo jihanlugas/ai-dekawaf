@@ -23,7 +23,7 @@ type CreateSecurityProfile struct {
 	Description       string                `json:"description" form:"description" validate:"max=200,specialchar" conform:"trim"`
 	Domain            string                `json:"domain" form:"domain" validate:"required,max=60,domain" conform:"trim"`
 	Node              string                `json:"node" form:"node" validate:"required,ipv4" conform:"trim"`
-	Port              string                `json:"port" form:"port" validate:"required,numeric" conform:"trim"`
+	Port              string                `json:"port" form:"port" validate:"required,oneof=80 443" conform:"trim"`
 	Destination       string                `json:"destination" form:"destination" validate:"required,max=60,ipv4" conform:"trim"`
 	ServerTecnologies []string              `json:"serverTechnologies" form:"serverTechnologies" conform:"trim"`
 	EnforcementMode   string                `json:"enforcementMode" form:"enforcementMode" validate:"required,oneof=transparent blocking" conform:"trim"`

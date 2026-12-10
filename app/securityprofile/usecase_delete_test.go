@@ -209,3 +209,53 @@ func TestDeleteSecurityProfileUsesDetachedContext(t *testing.T) {
 		t.Fatalf("final audit = %+v, want successful delete after the request ended", got)
 	}
 }
+
+// nodeShareRepo answers how many other profiles use the node.
+type nodeShareRepo struct {
+	Repository
+	others int64
+}
+
+func (r nodeShareRepo) CountOtherByNodeFullPath(_, _ string) (int64, error) { return r.others, nil }
+func (r nodeShareRepo) Save(model.SecurityProfile) error                    { return nil }
+
+type nodeDeleteF5Repo struct {
+	f5.Repository
+	deleted []string
+}
+
+func (r *nodeDeleteF5Repo) DeleteNode(_ context.Context, path string) error {
+	r.deleted = append(r.deleted, path)
+	return nil
+}
+
+// Profiles with the same origin address share one F5 node, so the node is only
+// deleted with the last profile that uses it.
+func TestDeleteF5SecurityProfileKeepsSharedNode(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		others      int64
+		wantDeleted bool
+	}{
+		{"shared node is kept", 1, false},
+		{"unused node is deleted", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f5Repo := &nodeDeleteF5Repo{}
+			u := &usecase{repo: nodeShareRepo{others: tc.others}, f5Repo: f5Repo}
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			profile := model.SecurityProfile{ID: "sp-1", F5NodeFullPath: "/Common/shared-node"}
+
+			err := u.deleteF5SecurityProfile(c, &profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(f5Repo.deleted) == 1; got != tc.wantDeleted {
+				t.Fatalf("DeleteNode calls = %v, want deleted %v", f5Repo.deleted, tc.wantDeleted)
+			}
+			if profile.F5NodeFullPath != "" {
+				t.Fatalf("node path must be cleared from the profile, got %q", profile.F5NodeFullPath)
+			}
+		})
+	}
+}

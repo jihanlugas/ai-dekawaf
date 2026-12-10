@@ -14,3 +14,6 @@ gosec-report.json
 # Build output (go build)
 /dekawaf
 /ai-dekawaf
+
+# Source documents
+docs/srs.pdf

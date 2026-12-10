@@ -53,6 +53,7 @@ type Repository interface {
 	Updates(data model.SecurityProfile) error
 	Delete(data model.SecurityProfile) error
 	DeleteByID(id string) error
+	CountOtherByNodeFullPath(nodeFullPath, excludeID string) (int64, error)
 }
 
 type repository struct {
@@ -134,6 +135,16 @@ func (r *repository) Delete(data model.SecurityProfile) error {
 
 func (r *repository) DeleteByID(id string) error {
 	return r.db.Delete(&model.SecurityProfile{}, "id = ?", id).Error
+}
+
+// CountOtherByNodeFullPath counts the profiles, other than excludeID, that use
+// the F5 node nodeFullPath. Soft-deleted profiles are not counted.
+func (r *repository) CountOtherByNodeFullPath(nodeFullPath, excludeID string) (int64, error) {
+	var count int64
+	err := r.db.Model(&model.SecurityProfile{}).
+		Where("f5_node_full_path = ? AND id <> ?", nodeFullPath, excludeID).
+		Count(&count).Error
+	return count, err
 }
 
 func (r *repository) Updates(data model.SecurityProfile) error {

@@ -257,6 +257,10 @@ func (r *createCertificateF5Repo) CreateNode(_ context.Context, _ request.F5Crea
 	return response.F5CreateNode{FullPath: "/Common/node"}, nil
 }
 
+func (r *createCertificateF5Repo) ListNode(_ context.Context) (response.F5ListNode, error) {
+	return response.F5ListNode{}, nil
+}
+
 func (r *createCertificateF5Repo) CreatePool(_ context.Context, _ request.F5CreatePool) (response.F5CreatePool, error) {
 	return response.F5CreatePool{FullPath: "/Common/pool"}, nil
 }

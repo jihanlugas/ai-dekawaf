@@ -737,3 +737,31 @@ func TestApplyPolicyAndGetTask(t *testing.T) {
 		t.Fatalf("task=%+v err=%v", task, err)
 	}
 }
+
+func TestListNode(t *testing.T) {
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/mgmt/tm/ltm/node" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(status)
+		if status != http.StatusOK {
+			_, _ = w.Write([]byte(`{"message":"boom"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[{"name":"n1","fullPath":"/Common/n1","address":"192.0.2.1"}]}`))
+	}))
+	defer server.Close()
+	t.Setenv("F5_URL", server.URL)
+	repo := NewRepository()
+
+	data, err := repo.ListNode(context.Background())
+	if err != nil || len(data.Items) != 1 || data.Items[0].FullPath != "/Common/n1" || data.Items[0].Address != "192.0.2.1" {
+		t.Fatalf("list node: %+v, %v", data, err)
+	}
+	status = http.StatusInternalServerError
+	_, err = repo.ListNode(context.Background())
+	if err == nil || err.Error() != "list node failed: boom" {
+		t.Fatalf("list node error: %v", err)
+	}
+}

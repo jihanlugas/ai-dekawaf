@@ -23,6 +23,7 @@ import (
 type Repository interface {
 	Login(ctx context.Context) (err error)
 	CreateNode(ctx context.Context, req request.F5CreateNode) (data response.F5CreateNode, err error)
+	ListNode(ctx context.Context) (data response.F5ListNode, err error)
 	CreatePool(ctx context.Context, req request.F5CreatePool) (data response.F5CreatePool, err error)
 	GetMemberPool(ctx context.Context, poolFullPath, memberFullPath string) (data response.F5MemberPool, err error)
 	ListMemberPool(ctx context.Context, poolFullPath string) (data response.F5ListMemberPool, err error)
@@ -222,6 +223,18 @@ func (r *repository) CreateNode(ctx context.Context, req request.F5CreateNode) (
 		return data, err
 	}
 
+	return data, nil
+}
+
+func (r *repository) ListNode(ctx context.Context) (data response.F5ListNode, err error) {
+	res, err := httpclient.Get(ctx, f5URL("/mgmt/tm/ltm/node"), jsonHeaders())
+	if err != nil {
+		return data, err
+	}
+	err = decodeF5Response(res, "list node", &data)
+	if err != nil {
+		return data, err
+	}
 	return data, nil
 }
 
