@@ -117,6 +117,10 @@ type F5VSProfile struct {
 // F5PatchVSSecurity changes the security settings of a virtual server.
 // PATCH replaces the whole securityLogProfiles list, so it must hold every log
 // profile the virtual server keeps.
+// F5NoFirewallPolicy as F5PatchVSSecurity.FwEnforcedPolicy removes the
+// enforced firewall policy from the virtual server.
+const F5NoFirewallPolicy = "none"
+
 type F5PatchVSSecurity struct {
 	SecurityLogProfiles []string `json:"securityLogProfiles"`
 	FwEnforcedPolicy    string   `json:"fwEnforcedPolicy,omitempty"`

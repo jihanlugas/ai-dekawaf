@@ -18,6 +18,9 @@ var (
 	ErrSupportIDOtherProfile   = errors.New("the request with this support ID does not belong to this security profile")
 	ErrSuperAdminOnly          = errors.New("only a Super Admin can change the whitelist")
 	ErrInvalidWhitelistAddress = errors.New("invalid IP address")
+	ErrWhitelistDisabled       = errors.New("whitelist is already disabled")
+	ErrWhitelistNotDisabled    = errors.New("whitelist is not disabled")
+	ErrWhitelistEmpty          = errors.New("an empty whitelist cannot be enforced, because every visitor would be blocked")
 )
 
 const (

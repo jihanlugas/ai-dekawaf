@@ -22,6 +22,10 @@ const (
 	// WhitelistStateEnforced: only whitelisted IPs may access the domain; F5
 	// drops every other IP with an AFM firewall policy on the virtual server.
 	WhitelistStateEnforced WhitelistState = "enforced"
+	// WhitelistStateDisabled: a Super Admin turned the whitelist off. Every IP
+	// may access the domain, no IP is learned and the AFM objects are deleted
+	// from F5. The stored IPs are kept and enforced again when it is enabled.
+	WhitelistStateDisabled WhitelistState = "disabled"
 )
 
 // WhitelistIPSource says how an IP got on the whitelist.

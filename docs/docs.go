@@ -586,7 +586,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Whitelisted IPs of a security profile, 10 per page by default, with the whitelist state: none (no learning period), learning (every IP may access the domain and is added to the whitelist; learningEndsAt is empty until the first IP is recorded, then 7 days later) or enforced (only whitelisted IPs may access the domain).",
+                "description": "Whitelisted IPs of a security profile, 10 per page by default, with the whitelist state: none (no learning period), learning (every IP may access the domain and is added to the whitelist; learningEndsAt is empty until the first IP is recorded, then 7 days later) enforced (only whitelisted IPs may access the domain) or disabled (turned off by a Super Admin: every IP may access the domain and no IP is learned).",
                 "produces": [
                     "application/json"
                 ],
@@ -741,6 +741,158 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/security-profile/{id}/whitelist/disable": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Super Admin only, during the learning period or while the whitelist is enforced. Every IP may access the domain again: the firewall policy and the learning log profile are removed from the virtual server and the AFM address list and firewall policy are deleted from F5. Whitelisted IPs are kept and can still be added or deleted. A failed call changes nothing and can be repeated.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Whitelist IP"
+                ],
+                "summary": "Disable the whitelist",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/response.WhitelistStatus"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/security-profile/{id}/whitelist/enable": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Super Admin only, for a disabled whitelist. Enforces the whitelisted IPs on F5 at once; there is no new learning period. An empty whitelist is rejected, because every visitor would be blocked.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Whitelist IP"
+                ],
+                "summary": "Enable the whitelist again",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/response.WhitelistStatus"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -968,12 +1120,14 @@ const docTemplate = `{
             "enum": [
                 "none",
                 "learning",
-                "enforced"
+                "enforced",
+                "disabled"
             ],
             "x-enum-varnames": [
                 "WhitelistStateNone",
                 "WhitelistStateLearning",
-                "WhitelistStateEnforced"
+                "WhitelistStateEnforced",
+                "WhitelistStateDisabled"
             ]
         },
         "request.AddWhitelistIP": {
@@ -1061,6 +1215,14 @@ const docTemplate = `{
                 "totalPage": {
                     "type": "integer"
                 },
+                "whitelistState": {
+                    "$ref": "#/definitions/model.WhitelistState"
+                }
+            }
+        },
+        "response.WhitelistStatus": {
+            "type": "object",
+            "properties": {
                 "whitelistState": {
                     "$ref": "#/definitions/model.WhitelistState"
                 }

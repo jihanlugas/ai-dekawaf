@@ -16,6 +16,8 @@ const (
 	AuditMethodLearnWhitelistIP       = "Learn Whitelist IP"
 	AuditMethodEnforceWhitelist       = "Enforce Whitelist IP"
 	AuditMethodStartWhitelistLearning = "Start Whitelist Learning Period"
+	AuditMethodDisableWhitelist       = "Disable Whitelist IP"
+	AuditMethodEnableWhitelist        = "Enable Whitelist IP"
 )
 
 // AuditSystemUserID is the user ID of audit entries written by background jobs,
