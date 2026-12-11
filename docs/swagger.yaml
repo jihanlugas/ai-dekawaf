@@ -44,6 +44,11 @@ definitions:
   request.AddWhitelistIP:
     properties:
       ipAddress:
+        description: |-
+          IPAddress is an IPv4 or IPv6 address or a CIDR range such as
+          203.0.113.0/24. The usecase checks and normalizes it.
+        example: 203.0.113.0/24
+        maxLength: 50
         type: string
     required:
     - ipAddress
@@ -501,9 +506,9 @@ paths:
       description: 'Whitelisted IPs of a security profile, 10 per page by default,
         with the whitelist state: none (no learning period), learning (every IP may
         access the domain and is added to the whitelist; learningEndsAt is empty until
-        the first IP is recorded, then 7 days later) enforced (only whitelisted IPs
-        may access the domain) or disabled (turned off by a Super Admin: every IP
-        may access the domain and no IP is learned).'
+        the first request is logged, then 7 days later) enforced (only whitelisted
+        IPs may access the domain) or disabled (turned off by a Super Admin: every
+        IP may access the domain and no IP is learned).'
       parameters:
       - description: Security profile ID
         in: path
@@ -522,7 +527,7 @@ paths:
           Search matches the IP address. IPv6 addresses contain ':', which the
           specialchar rule rejects, so xss_clean is used.
         in: query
-        maxLength: 45
+        maxLength: 50
         name: search
         type: string
       - example: ""
@@ -569,15 +574,18 @@ paths:
     post:
       consumes:
       - application/json
-      description: Super Admin only. Adds an IPv4 or IPv6 address. An enforced whitelist
-        is updated on F5 before the response.
+      description: Super Admin only. Adds an IPv4 or IPv6 address or a CIDR range
+        such as 203.0.113.0/24. A range is stored as its network address (10.0.0.5/24
+        becomes 10.0.0.0/24), a /32 or /128 range as the single IP. Ranges wider than
+        /16 for IPv4 or /48 for IPv6 are rejected. An enforced whitelist is updated
+        on F5 before the response.
       parameters:
       - description: Security profile ID
         in: path
         name: id
         required: true
         type: string
-      - description: IP address
+      - description: IP address or CIDR range
         in: body
         name: body
         required: true
@@ -613,7 +621,7 @@ paths:
             $ref: '#/definitions/response.Response'
       security:
       - ApiKeyAuth: []
-      summary: Add a whitelisted IP
+      summary: Add a whitelisted IP or CIDR range
       tags:
       - Whitelist IP
   /security-profile/{id}/whitelist/{ipId}/delete:

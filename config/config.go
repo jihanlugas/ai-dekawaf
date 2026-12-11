@@ -21,7 +21,7 @@ const (
 )
 
 // LearningPeriod is how long the Whitelist IP learning period lasts, counted
-// from the first recorded IP. SRS FR-DWAF-0035 sets 7 days;
+// from the first logged request. SRS FR-DWAF-0035 sets 7 days;
 // WHITELIST_LEARNING_PERIOD (a Go duration such as "1h") shortens it for
 // testing.
 func LearningPeriod() time.Duration {

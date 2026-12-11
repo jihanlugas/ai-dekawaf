@@ -31,6 +31,7 @@ func respondWhitelistError(c *gin.Context, message string, err error) {
 		response.Error(c, http.StatusServiceUnavailable, err.Error(), err, nil)
 	case errors.Is(err, constant.ErrWhitelistLastIP), errors.Is(err, constant.ErrWhitelistNotAvailable),
 		errors.Is(err, constant.ErrSupportIDOtherProfile), errors.Is(err, constant.ErrInvalidWhitelistAddress),
+		errors.Is(err, constant.ErrWhitelistRangeTooWide),
 		errors.Is(err, constant.ErrWhitelistEmpty), errors.Is(err, constant.ErrSecurityProfileNoVS):
 		response.Error(c, http.StatusBadRequest, err.Error(), err, nil)
 	default:
@@ -66,7 +67,7 @@ func bindWhitelistRequest(c *gin.Context, req interface{}, query bool) bool {
 
 // PageWhitelistIP godoc
 // @Summary Get whitelisted IPs
-// @Description Whitelisted IPs of a security profile, 10 per page by default, with the whitelist state: none (no learning period), learning (every IP may access the domain and is added to the whitelist; learningEndsAt is empty until the first IP is recorded, then 7 days later) enforced (only whitelisted IPs may access the domain) or disabled (turned off by a Super Admin: every IP may access the domain and no IP is learned).
+// @Description Whitelisted IPs of a security profile, 10 per page by default, with the whitelist state: none (no learning period), learning (every IP may access the domain and is added to the whitelist; learningEndsAt is empty until the first request is logged, then 7 days later) enforced (only whitelisted IPs may access the domain) or disabled (turned off by a Super Admin: every IP may access the domain and no IP is learned).
 // @Tags Whitelist IP
 // @Security ApiKeyAuth
 // @Produce json
@@ -92,14 +93,14 @@ func (h *Handler) PageWhitelistIP(c *gin.Context) {
 }
 
 // AddWhitelistIP godoc
-// @Summary Add a whitelisted IP
-// @Description Super Admin only. Adds an IPv4 or IPv6 address. An enforced whitelist is updated on F5 before the response.
+// @Summary Add a whitelisted IP or CIDR range
+// @Description Super Admin only. Adds an IPv4 or IPv6 address or a CIDR range such as 203.0.113.0/24. A range is stored as its network address (10.0.0.5/24 becomes 10.0.0.0/24), a /32 or /128 range as the single IP. Ranges wider than /16 for IPv4 or /48 for IPv6 are rejected. An enforced whitelist is updated on F5 before the response.
 // @Tags Whitelist IP
 // @Security ApiKeyAuth
 // @Accept json
 // @Produce json
 // @Param id path string true "Security profile ID"
-// @Param body body request.AddWhitelistIP true "IP address"
+// @Param body body request.AddWhitelistIP true "IP address or CIDR range"
 // @Success 200 {object} response.Response{data=model.WhitelistIP}
 // @Failure 400 {object} response.Response
 // @Failure 403 {object} response.Response

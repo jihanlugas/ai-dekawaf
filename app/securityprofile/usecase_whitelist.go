@@ -86,9 +86,9 @@ func (u *usecase) AddWhitelistIP(c *gin.Context, profileID string, req request.A
 	if err != nil {
 		return model.WhitelistIP{}, err
 	}
-	ip, ok := normalizeIP(req.IPAddress)
-	if !ok {
-		return model.WhitelistIP{}, constant.ErrInvalidWhitelistAddress
+	ip, err := normalizeWhitelistAddress(req.IPAddress)
+	if err != nil {
+		return model.WhitelistIP{}, err
 	}
 	added, err := u.addWhitelistIP(c, profile, model.WhitelistIP{
 		SecurityProfileID: profile.ID,
