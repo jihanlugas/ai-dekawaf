@@ -17,7 +17,7 @@ const (
 	WhitelistStateNone WhitelistState = "none"
 	// WhitelistStateLearning: every IP may access the domain and every IP that
 	// does is added to the whitelist. LearningStartedAt stays empty until the
-	// first IP is recorded; the 7 days count from that moment.
+	// first request is logged; the 7 days count from that moment.
 	WhitelistStateLearning WhitelistState = "learning"
 	// WhitelistStateEnforced: only whitelisted IPs may access the domain; F5
 	// drops every other IP with an AFM firewall policy on the virtual server.

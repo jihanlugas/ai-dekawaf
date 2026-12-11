@@ -84,7 +84,7 @@ func (u *usecase) processLearningProfiles(ctx context.Context, now time.Time) {
 }
 
 // learnWhitelistIPs adds the client IPs of the requests F5 logged for the
-// profile's virtual server since the last poll. The first recorded IP starts
+// profile's virtual server since the last poll. The first logged request starts
 // the learning period.
 func (u *usecase) learnWhitelistIPs(ctx context.Context, profile model.SecurityProfile, now time.Time) (model.SecurityProfile, error) {
 	since := ""
@@ -94,6 +94,16 @@ func (u *usecase) learnWhitelistIPs(ctx context.Context, profile model.SecurityP
 	ips, latest, err := u.readClientIPs(ctx, profile.F5VirtualServerFullPath, since)
 	if err != nil {
 		return profile, err
+	}
+	// The period starts with the first request, even when its IP is already on
+	// the whitelist: an IP a Super Admin added or deleted, or one a range covers.
+	seen := len(ips) > 0
+	if seen {
+		whitelisted, listErr := u.repo.ListWhitelistAddresses(profile.ID)
+		if listErr != nil {
+			return profile, listErr
+		}
+		ips = withoutCoveredIPs(ips, whitelisted)
 	}
 	added, err := u.repo.LearnWhitelistIPs(profile.ID, ips)
 	if err != nil {
@@ -105,14 +115,14 @@ func (u *usecase) learnWhitelistIPs(ctx context.Context, profile model.SecurityP
 		fields["last_polled_at"] = *latest
 		profile.LastPolledAt = latest
 	}
-	if added > 0 && profile.LearningStartedAt == nil {
+	if seen && profile.LearningStartedAt == nil {
 		endsAt := now.Add(config.LearningPeriod())
 		fields["learning_started_at"] = now
 		fields["learning_ends_at"] = endsAt
 		profile.LearningStartedAt = &now
 		profile.LearningEndsAt = &endsAt
 		u.whitelistAudit(profile, constant.AuditMethodStartWhitelistLearning, false,
-			fmt.Sprintf("Security Profile %s recorded its first IP; the whitelist is enforced on %s",
+			fmt.Sprintf("Security Profile %s received its first request; the whitelist is enforced on %s",
 				profile.Name, endsAt.UTC().Format(time.RFC3339)))
 	}
 	if added > 0 {
@@ -191,10 +201,84 @@ func normalizeIP(value string) (string, bool) {
 	return addr.Unmap().String(), true
 }
 
+// Narrowest prefixes a whitelisted CIDR range may have: a wider range lets so
+// many IPs in that the whitelist barely protects the domain.
+const (
+	minWhitelistPrefixIPv4 = 16
+	minWhitelistPrefixIPv6 = 48
+)
+
+// normalizeWhitelistAddress returns the canonical form of an IP address or
+// CIDR range a Super Admin whitelists. A range is stored as its network
+// address, so 10.0.0.5/24 becomes 10.0.0.0/24, and a range of one address as
+// that IP.
+func normalizeWhitelistAddress(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if !strings.Contains(value, "/") {
+		ip, ok := normalizeIP(value)
+		if !ok {
+			return "", constant.ErrInvalidWhitelistAddress
+		}
+		return ip, nil
+	}
+	prefix, err := netip.ParsePrefix(value)
+	if err != nil {
+		return "", constant.ErrInvalidWhitelistAddress
+	}
+	addr, bits := prefix.Addr(), prefix.Bits()
+	if addr.Is4In6() {
+		if bits < 96 {
+			return "", constant.ErrInvalidWhitelistAddress
+		}
+		addr, bits = addr.Unmap(), bits-96
+	}
+	minBits := minWhitelistPrefixIPv6
+	if addr.Is4() {
+		minBits = minWhitelistPrefixIPv4
+	}
+	if bits < minBits {
+		return "", constant.ErrWhitelistRangeTooWide
+	}
+	if bits == addr.BitLen() {
+		return addr.String(), nil
+	}
+	return netip.PrefixFrom(addr, bits).Masked().String(), nil
+}
+
+// withoutCoveredIPs leaves out the IPs that a whitelisted CIDR range already
+// lets in, so the learning period does not fill the whitelist with them.
+func withoutCoveredIPs(ips, whitelisted []string) []string {
+	var ranges []netip.Prefix
+	for _, address := range whitelisted {
+		prefix, err := netip.ParsePrefix(address)
+		if err == nil {
+			ranges = append(ranges, prefix)
+		}
+	}
+	if len(ranges) == 0 {
+		return ips
+	}
+	result := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		addr, err := netip.ParseAddr(ip)
+		covered := false
+		for _, prefix := range ranges {
+			if err == nil && prefix.Contains(addr) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			result = append(result, ip)
+		}
+	}
+	return result
+}
+
 // endLearningPeriod enforces the whitelist of a profile whose learning period
 // has ended. An empty whitelist is not enforced, because the firewall policy
 // would then block every visitor: the profile stays in its learning period and
-// the period starts again with the next recorded IP.
+// the period starts again with the next logged request.
 func (u *usecase) endLearningPeriod(ctx context.Context, profile model.SecurityProfile) {
 	count, err := u.repo.CountWhitelistIPs(profile.ID)
 	if err != nil {
@@ -211,7 +295,7 @@ func (u *usecase) endLearningPeriod(ctx context.Context, profile model.SecurityP
 		}
 		u.whitelistAudit(profile, constant.AuditMethodEnforceWhitelist, true,
 			fmt.Sprintf("Security Profile %s whitelist was not enforced because it is empty; "+
-				"the learning period starts again with the next recorded IP", profile.Name))
+				"the learning period starts again with the next logged request", profile.Name))
 		return
 	}
 

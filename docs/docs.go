@@ -586,7 +586,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Whitelisted IPs of a security profile, 10 per page by default, with the whitelist state: none (no learning period), learning (every IP may access the domain and is added to the whitelist; learningEndsAt is empty until the first IP is recorded, then 7 days later) enforced (only whitelisted IPs may access the domain) or disabled (turned off by a Super Admin: every IP may access the domain and no IP is learned).",
+                "description": "Whitelisted IPs of a security profile, 10 per page by default, with the whitelist state: none (no learning period), learning (every IP may access the domain and is added to the whitelist; learningEndsAt is empty until the first request is logged, then 7 days later) enforced (only whitelisted IPs may access the domain) or disabled (turned off by a Super Admin: every IP may access the domain and no IP is learned).",
                 "produces": [
                     "application/json"
                 ],
@@ -615,7 +615,7 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
-                        "maxLength": 45,
+                        "maxLength": 50,
                         "type": "string",
                         "description": "Search matches the IP address. IPv6 addresses contain ':', which the\nspecialchar rule rejects, so xss_clean is used.",
                         "name": "search",
@@ -685,7 +685,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Super Admin only. Adds an IPv4 or IPv6 address. An enforced whitelist is updated on F5 before the response.",
+                "description": "Super Admin only. Adds an IPv4 or IPv6 address or a CIDR range such as 203.0.113.0/24. A range is stored as its network address (10.0.0.5/24 becomes 10.0.0.0/24), a /32 or /128 range as the single IP. Ranges wider than /16 for IPv4 or /48 for IPv6 are rejected. An enforced whitelist is updated on F5 before the response.",
                 "consumes": [
                     "application/json"
                 ],
@@ -695,7 +695,7 @@ const docTemplate = `{
                 "tags": [
                     "Whitelist IP"
                 ],
-                "summary": "Add a whitelisted IP",
+                "summary": "Add a whitelisted IP or CIDR range",
                 "parameters": [
                     {
                         "type": "string",
@@ -705,7 +705,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "IP address",
+                        "description": "IP address or CIDR range",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -1219,7 +1219,10 @@ const docTemplate = `{
             ],
             "properties": {
                 "ipAddress": {
-                    "type": "string"
+                    "description": "IPAddress is an IPv4 or IPv6 address or a CIDR range such as\n203.0.113.0/24. The usecase checks and normalizes it.",
+                    "type": "string",
+                    "maxLength": 50,
+                    "example": "203.0.113.0/24"
                 }
             }
         },
