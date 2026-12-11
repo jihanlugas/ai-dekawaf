@@ -24,11 +24,14 @@ func respondWhitelistError(c *gin.Context, message string, err error) {
 		errors.Is(err, constant.ErrSupportIDNotFound):
 		response.Error(c, http.StatusNotFound, err.Error(), err, nil)
 	case errors.Is(err, constant.ErrWhitelistIPExists), errors.Is(err, constant.ErrSecurityProfilePending),
-		errors.Is(err, constant.ErrWhitelistDisabled), errors.Is(err, constant.ErrWhitelistNotDisabled):
+		errors.Is(err, constant.ErrWhitelistDisabled), errors.Is(err, constant.ErrWhitelistNotDisabled),
+		errors.Is(err, constant.ErrWhitelistNotStartable):
 		response.Error(c, http.StatusConflict, err.Error(), err, nil)
+	case errors.Is(err, constant.ErrWhitelistLearningOff):
+		response.Error(c, http.StatusServiceUnavailable, err.Error(), err, nil)
 	case errors.Is(err, constant.ErrWhitelistLastIP), errors.Is(err, constant.ErrWhitelistNotAvailable),
 		errors.Is(err, constant.ErrSupportIDOtherProfile), errors.Is(err, constant.ErrInvalidWhitelistAddress),
-		errors.Is(err, constant.ErrWhitelistEmpty):
+		errors.Is(err, constant.ErrWhitelistEmpty), errors.Is(err, constant.ErrSecurityProfileNoVS):
 		response.Error(c, http.StatusBadRequest, err.Error(), err, nil)
 	default:
 		response.Error(c, http.StatusInternalServerError, message, err, nil)
@@ -213,4 +216,28 @@ func (h *Handler) EnableWhitelist(c *gin.Context) {
 		return
 	}
 	response.Success(c, http.StatusOK, "Whitelist enforced", status)
+}
+
+// StartWhitelistLearning godoc
+// @Summary Start a whitelist learning period
+// @Description Super Admin only, for a profile whose whitelist is off (such as a profile created before the Whitelist IP feature) or disabled. Attaches the learning log profile to the virtual server and starts the learning period at once; only requests from now on are learned, and whitelisted IPs are kept. When the period ends the whitelist is enforced. A failed call changes nothing and can be repeated.
+// @Tags Whitelist IP
+// @Security ApiKeyAuth
+// @Produce json
+// @Param id path string true "Security profile ID"
+// @Success 200 {object} response.Response{data=response.WhitelistStatus}
+// @Failure 400 {object} response.Response
+// @Failure 403 {object} response.Response
+// @Failure 404 {object} response.Response
+// @Failure 409 {object} response.Response
+// @Failure 500 {object} response.Response
+// @Failure 503 {object} response.Response
+// @Router /security-profile/{id}/whitelist/start-learning [post]
+func (h *Handler) StartWhitelistLearning(c *gin.Context) {
+	status, err := h.Usecase.StartWhitelistLearning(c, c.Param("id"))
+	if err != nil {
+		respondWhitelistError(c, "Failed to start the learning period", err)
+		return
+	}
+	response.Success(c, http.StatusOK, "Learning period started", status)
 }

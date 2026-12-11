@@ -997,6 +997,88 @@
                 }
             }
         },
+        "/security-profile/{id}/whitelist/start-learning": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Super Admin only, for a profile whose whitelist is off (such as a profile created before the Whitelist IP feature) or disabled. Attaches the learning log profile to the virtual server and starts the learning period at once; only requests from now on are learned, and whitelisted IPs are kept. When the period ends the whitelist is enforced. A failed call changes nothing and can be repeated.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Whitelist IP"
+                ],
+                "summary": "Start a whitelist learning period",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/response.WhitelistStatus"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/security-profile/{id}/whitelist/{ipId}/delete": {
             "post": {
                 "security": [
@@ -1220,6 +1302,12 @@
         "response.WhitelistStatus": {
             "type": "object",
             "properties": {
+                "learningEndsAt": {
+                    "type": "string"
+                },
+                "learningStartedAt": {
+                    "type": "string"
+                },
                 "whitelistState": {
                     "$ref": "#/definitions/model.WhitelistState"
                 }
