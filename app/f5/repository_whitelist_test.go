@@ -35,14 +35,15 @@ func TestListASMEventRequestsQuery(t *testing.T) {
 		`{"totalItems":1,"items":[{"id":"8262403972304768737","clientIp":"192.0.2.7","virtualServerName":"/Common/shop-vs","requestDatetime":"2026-11-09T01:26:03Z"}]}`)
 
 	data, err := repo.ListASMEventRequests(context.Background(), request.F5ASMEventQuery{
-		VirtualServerName: "/Common/shop-vs", Since: "2026-11-08T00:00:00Z", Top: 500, Skip: 1000,
+		VirtualServerName: "/Common/shop-vs", Since: "2026-11-08T00:00:00Z", ExcludeBlocked: true, Top: 500, Skip: 1000,
 	})
 	if err != nil || len(data.Items) != 1 || data.Items[0].ClientIP != "192.0.2.7" {
 		t.Fatalf("list: %+v, %v", data, err)
 	}
 	got := (*requests)[0]
-	wantQuery := "$filter=virtualServerName%20eq%20%27%2FCommon%2Fshop-vs%27%20and%20requestDatetime%20gt%20%272026-11-08T00%3A00%3A00Z%27" +
-		"&$select=id,clientIp,virtualServerName,requestDatetime&$top=500&$skip=1000"
+	wantQuery := "$filter=virtualServerName%20eq%20%27%2FCommon%2Fshop-vs%27%20and%20requestDatetime%20ge%20%272026-11-08T00%3A00%3A00Z%27" +
+		"%20and%20requestStatus%20ne%20%27blocked%27" +
+		"&$select=id,clientIp,virtualServerName,requestDatetime,requestStatus&$orderby=requestDatetime%20asc&$top=500&$skip=1000"
 	if got.method != http.MethodGet || got.path != "/mgmt/tm/asm/events/requests" || got.rawQuery != wantQuery {
 		t.Fatalf("request = %s %s?%s\nwant query %s", got.method, got.path, got.rawQuery, wantQuery)
 	}
@@ -59,7 +60,8 @@ func TestListASMEventRequestsWithoutSince(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "$filter=virtualServerName%20eq%20%27%2FCommon%2Fa%27&$select=id,clientIp,virtualServerName,requestDatetime&$top=10&$skip=0"
+	want := "$filter=virtualServerName%20eq%20%27%2FCommon%2Fa%27&$select=id,clientIp,virtualServerName,requestDatetime,requestStatus" +
+		"&$orderby=requestDatetime%20asc&$top=10&$skip=0"
 	if (*requests)[0].rawQuery != want {
 		t.Fatalf("query = %s, want %s", (*requests)[0].rawQuery, want)
 	}
@@ -73,7 +75,7 @@ func TestGetASMEventRequest(t *testing.T) {
 	}
 	got := (*requests)[0]
 	if got.path != "/mgmt/tm/asm/events/requests/8262403972304768737" ||
-		got.rawQuery != "$select=id,clientIp,virtualServerName,requestDatetime" {
+		got.rawQuery != "$select=id,clientIp,virtualServerName,requestDatetime,requestStatus" {
 		t.Fatalf("request = %s?%s", got.path, got.rawQuery)
 	}
 }

@@ -298,6 +298,52 @@ func TestReadClientIPsPages(t *testing.T) {
 	}
 }
 
+func TestReadClientIPsSkipsBlockedRequests(t *testing.T) {
+	blocked := event("203.0.113.66", "2026-12-10T07:01:00Z")
+	blocked.RequestStatus = asmStatusBlocked
+	f5Repo := &whitelistF5{events: []response.F5ASMEventRequest{event("192.0.2.7", "2026-12-10T07:00:00Z"), blocked}}
+	u := newWhitelistUsecase(newWhitelistRepo(learningProfile()), f5Repo)
+	ips, latest, err := u.readClientIPs(context.Background(), "/Common/shop-front-vs", "2026-12-10T06:00:00Z")
+	if err != nil || !reflect.DeepEqual(ips, []string{"192.0.2.7"}) {
+		t.Fatalf("read %q, %v; want only the request that was not blocked", ips, err)
+	}
+	if !latest.Equal(time.Date(2026, 12, 10, 7, 0, 0, 0, time.UTC)) {
+		t.Fatalf("latest = %v, want the latest request that was read", latest)
+	}
+	if !strings.Contains(f5Repo.calls[0], `"ExcludeBlocked":true`) {
+		t.Fatalf("query = %s, want blocked requests left out by F5", f5Repo.calls[0])
+	}
+}
+
+func TestReadClientIPsCutShort(t *testing.T) {
+	limit := maxASMEventPages * asmEventPageSize
+	tests := []struct {
+		name, since, at, wantLatest string
+	}{
+		// The next round continues from the latest request read.
+		{"later requests", "2026-12-10T06:00:00Z", "2026-12-10T07:00:00Z", "2026-12-10T07:00:00Z"},
+		// Every request was in the second of since: move on one second, or
+		// the next round would read the same requests again.
+		{"one busy second", "2026-12-10T07:00:00Z", "2026-12-10T07:00:00Z", "2026-12-10T07:00:01Z"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f5Repo := &whitelistF5{}
+			for i := 0; i <= limit; i++ {
+				f5Repo.events = append(f5Repo.events, event("192.0.2.7", tt.at))
+			}
+			u := newWhitelistUsecase(newWhitelistRepo(learningProfile()), f5Repo)
+			_, latest, err := u.readClientIPs(context.Background(), "/Common/shop-front-vs", tt.since)
+			if err != nil || len(f5Repo.calls) != maxASMEventPages {
+				t.Fatalf("%d calls, %v", len(f5Repo.calls), err)
+			}
+			if got := latest.UTC().Format(time.RFC3339); got != tt.wantLatest {
+				t.Fatalf("latest = %s, want %s", got, tt.wantLatest)
+			}
+		})
+	}
+}
+
 func endedProfile(now time.Time) model.SecurityProfile {
 	profile := learningProfile()
 	started, ended, polled := now.Add(-8*24*time.Hour), now.Add(-time.Hour), now.Add(-time.Minute)
@@ -315,7 +361,7 @@ func TestEnforceWhitelist(t *testing.T) {
 	u.processLearningProfiles(context.Background(), now)
 
 	want := []string{
-		`ListASMEventRequests {"VirtualServerName":"/Common/shop-front-vs","Since":"2026-12-17T08:59:00Z","Top":500,"Skip":0}`,
+		`ListASMEventRequests {"VirtualServerName":"/Common/shop-front-vs","Since":"2026-12-17T08:59:00Z","ExcludeBlocked":true,"Top":500,"Skip":0}`,
 		`CreateAddressList {"name":"AL-shop-front","partition":"Common","addresses":[{"name":"192.0.2.7"},{"name":"2001:db8::1"}]}`,
 		`CreateFirewallPolicy {"name":"FW-shop-front","partition":"Common","rules":[` +
 			`{"name":"allow_whitelist","action":"accept","source":{"addressLists":["/Common/AL-shop-front"]}},` +

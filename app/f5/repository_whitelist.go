@@ -13,20 +13,29 @@ import (
 
 // asmEventFields are the only fields read from logged ASM requests. The full
 // record holds the visitor's raw request, which must not be read or logged.
-const asmEventFields = "id,clientIp,virtualServerName,requestDatetime"
+const asmEventFields = "id,clientIp,virtualServerName,requestDatetime,requestStatus"
+
+// asmEventOrder sorts logged requests oldest first. F5 returns the newest first
+// by default, so a poll cut short would skip the older requests for good.
+const asmEventOrder = "requestDatetime asc"
 
 // odataEscape encodes an OData query value; spaces must be %20, not "+".
 func odataEscape(value string) string {
 	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
 }
 
-// asmEventFilter builds the $filter of an ASM request query. Both conditions
-// were checked on BIG-IP 17.1: F5 ignores a filter on a field it does not know
+// asmEventFilter builds the $filter of an ASM request query. Every condition
+// was checked on BIG-IP 17.1. F5 ignores a filter on a field it does not know
 // and returns every request, so only these known fields are used.
+// requestDatetime has whole seconds, so "ge" keeps the requests logged in the
+// same second as Since; reading one of them twice does no harm.
 func asmEventFilter(query request.F5ASMEventQuery) string {
 	filter := fmt.Sprintf("virtualServerName eq '%s'", query.VirtualServerName)
 	if query.Since != "" {
-		filter += fmt.Sprintf(" and requestDatetime gt '%s'", query.Since)
+		filter += fmt.Sprintf(" and requestDatetime ge '%s'", query.Since)
+	}
+	if query.ExcludeBlocked {
+		filter += " and requestStatus ne 'blocked'"
 	}
 	return filter
 }
@@ -47,8 +56,8 @@ func (r *repository) ListASMEventRequests(ctx context.Context, query request.F5A
 	if query.VirtualServerName == "" {
 		return data, fmt.Errorf("list asm event requests: virtual server name is required")
 	}
-	rawQuery := fmt.Sprintf("$filter=%s&$select=%s&$top=%d&$skip=%d",
-		odataEscape(asmEventFilter(query)), asmEventFields, query.Top, query.Skip)
+	rawQuery := fmt.Sprintf("$filter=%s&$select=%s&$orderby=%s&$top=%d&$skip=%d",
+		odataEscape(asmEventFilter(query)), asmEventFields, odataEscape(asmEventOrder), query.Top, query.Skip)
 	res, err := httpclient.Get(ctx, f5URL("%s?%s", pathASMEventRequests, rawQuery), jsonHeaders())
 	if err != nil {
 		return data, err

@@ -28,6 +28,9 @@ const (
 	// whitelistRoundTimeout bounds one round of the worker.
 	whitelistRoundTimeout = 4 * time.Minute
 
+	// asmStatusBlocked is the status of a logged request ASM blocked.
+	asmStatusBlocked = "blocked"
+
 	firewallRuleAllow = "allow_whitelist"
 	firewallRuleDeny  = "default_deny"
 )
@@ -123,8 +126,11 @@ func (u *usecase) learnWhitelistIPs(ctx context.Context, profile model.SecurityP
 }
 
 // readClientIPs returns the distinct client IPs F5 logged for a virtual server
-// after since (all logged requests when since is empty), and the time of the
-// latest logged request, or nil when none was found.
+// at or after since (all logged requests when since is empty), and the time of
+// the latest logged request read, or nil when none was found. Requests ASM
+// blocked are left out, so an attacker's IP is never learned; a visitor blocked
+// by mistake is added by a Super Admin with Smart Resolve. Requests are read
+// oldest first, so a poll cut short continues from where it stopped.
 func (u *usecase) readClientIPs(ctx context.Context, virtualServer, since string) ([]string, *time.Time, error) {
 	seen := map[string]bool{}
 	ips := []string{}
@@ -134,6 +140,7 @@ func (u *usecase) readClientIPs(ctx context.Context, virtualServer, since string
 			return u.f5Repo.ListASMEventRequests(ctx, request.F5ASMEventQuery{
 				VirtualServerName: virtualServer,
 				Since:             since,
+				ExcludeBlocked:    true,
 				Top:               asmEventPageSize,
 				Skip:              page * asmEventPageSize,
 			})
@@ -143,8 +150,8 @@ func (u *usecase) readClientIPs(ctx context.Context, virtualServer, since string
 		}
 		for _, event := range events.Items {
 			// F5 ignores filters it does not understand, so the virtual
-			// server is checked again here.
-			if event.VirtualServerName != virtualServer {
+			// server and the status are checked again here.
+			if event.VirtualServerName != virtualServer || event.RequestStatus == asmStatusBlocked {
 				continue
 			}
 			ip, ok := normalizeIP(event.ClientIP)
@@ -163,6 +170,13 @@ func (u *usecase) readClientIPs(ctx context.Context, virtualServer, since string
 	}
 	log.Printf("whitelist worker: %s logged more than %d requests since %q; the rest is read next round",
 		virtualServer, maxASMEventPages*asmEventPageSize, since)
+	// The next round reads from latest again ("ge"). If every request read was
+	// logged in the second of since, that round would read the same requests,
+	// so it starts one second later instead.
+	if latest != nil && latest.UTC().Format(time.RFC3339) == since {
+		next := latest.Add(time.Second)
+		latest = &next
+	}
 	return ips, latest, nil
 }
 

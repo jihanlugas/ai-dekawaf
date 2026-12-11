@@ -1865,6 +1865,8 @@ type F5ASMEventRequest struct {
 	ClientIP          string `json:"clientIp"`
 	VirtualServerName string `json:"virtualServerName"`
 	RequestDatetime   string `json:"requestDatetime"`
+	// RequestStatus is "legal", "blocked" or another ASM status.
+	RequestStatus string `json:"requestStatus"`
 }
 
 type F5ListASMEventRequests struct {

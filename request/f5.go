@@ -125,10 +125,12 @@ type F5PatchVSSecurity struct {
 // F5ASMEventQuery selects logged ASM requests of one virtual server.
 type F5ASMEventQuery struct {
 	VirtualServerName string
-	// Since, when set, keeps only requests logged after this time.
+	// Since, when set, keeps only requests logged at or after this time.
 	Since string
-	Top   int
-	Skip  int
+	// ExcludeBlocked leaves out the requests ASM blocked.
+	ExcludeBlocked bool
+	Top            int
+	Skip           int
 }
 
 type F5AddressListAddress struct {
