@@ -220,6 +220,17 @@ func (u *usecase) endLearningPeriod(ctx context.Context, profile model.SecurityP
 		// Another operation is running on the profile; try again next round.
 		return
 	}
+	// A Super Admin may have disabled the whitelist since the profile was
+	// listed, so it is read again now that no one else can change it.
+	current, err := u.repo.GetByID(profile.ID)
+	if err != nil || current.WhitelistState != model.WhitelistStateLearning {
+		statusErr := u.repo.SetStatus(profile.ID, model.SecurityProfileStatusActive)
+		if statusErr != nil {
+			log.Printf("whitelist worker: set %s active: %v", profile.Name, statusErr)
+		}
+		return
+	}
+	profile = current
 	err = u.enforceWhitelist(ctx, &profile)
 	statusErr := u.repo.SetStatus(profile.ID, model.SecurityProfileStatusActive)
 	if statusErr != nil {

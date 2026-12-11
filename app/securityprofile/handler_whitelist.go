@@ -23,10 +23,12 @@ func respondWhitelistError(c *gin.Context, message string, err error) {
 	case errors.Is(err, gorm.ErrRecordNotFound), errors.Is(err, constant.ErrWhitelistIPNotFound),
 		errors.Is(err, constant.ErrSupportIDNotFound):
 		response.Error(c, http.StatusNotFound, err.Error(), err, nil)
-	case errors.Is(err, constant.ErrWhitelistIPExists), errors.Is(err, constant.ErrSecurityProfilePending):
+	case errors.Is(err, constant.ErrWhitelistIPExists), errors.Is(err, constant.ErrSecurityProfilePending),
+		errors.Is(err, constant.ErrWhitelistDisabled), errors.Is(err, constant.ErrWhitelistNotDisabled):
 		response.Error(c, http.StatusConflict, err.Error(), err, nil)
 	case errors.Is(err, constant.ErrWhitelistLastIP), errors.Is(err, constant.ErrWhitelistNotAvailable),
-		errors.Is(err, constant.ErrSupportIDOtherProfile), errors.Is(err, constant.ErrInvalidWhitelistAddress):
+		errors.Is(err, constant.ErrSupportIDOtherProfile), errors.Is(err, constant.ErrInvalidWhitelistAddress),
+		errors.Is(err, constant.ErrWhitelistEmpty):
 		response.Error(c, http.StatusBadRequest, err.Error(), err, nil)
 	default:
 		response.Error(c, http.StatusInternalServerError, message, err, nil)
@@ -61,7 +63,7 @@ func bindWhitelistRequest(c *gin.Context, req interface{}, query bool) bool {
 
 // PageWhitelistIP godoc
 // @Summary Get whitelisted IPs
-// @Description Whitelisted IPs of a security profile, 10 per page by default, with the whitelist state: none (no learning period), learning (every IP may access the domain and is added to the whitelist; learningEndsAt is empty until the first IP is recorded, then 7 days later) or enforced (only whitelisted IPs may access the domain).
+// @Description Whitelisted IPs of a security profile, 10 per page by default, with the whitelist state: none (no learning period), learning (every IP may access the domain and is added to the whitelist; learningEndsAt is empty until the first IP is recorded, then 7 days later) enforced (only whitelisted IPs may access the domain) or disabled (turned off by a Super Admin: every IP may access the domain and no IP is learned).
 // @Tags Whitelist IP
 // @Security ApiKeyAuth
 // @Produce json
@@ -165,4 +167,50 @@ func (h *Handler) SmartResolveWhitelistIP(c *gin.Context) {
 		return
 	}
 	response.Success(c, http.StatusOK, "IP address added to the whitelist", ip)
+}
+
+// DisableWhitelist godoc
+// @Summary Disable the whitelist
+// @Description Super Admin only, during the learning period or while the whitelist is enforced. Every IP may access the domain again: the firewall policy and the learning log profile are removed from the virtual server and the AFM address list and firewall policy are deleted from F5. Whitelisted IPs are kept and can still be added or deleted. A failed call changes nothing and can be repeated.
+// @Tags Whitelist IP
+// @Security ApiKeyAuth
+// @Produce json
+// @Param id path string true "Security profile ID"
+// @Success 200 {object} response.Response{data=response.WhitelistStatus}
+// @Failure 400 {object} response.Response
+// @Failure 403 {object} response.Response
+// @Failure 404 {object} response.Response
+// @Failure 409 {object} response.Response
+// @Failure 500 {object} response.Response
+// @Router /security-profile/{id}/whitelist/disable [post]
+func (h *Handler) DisableWhitelist(c *gin.Context) {
+	status, err := h.Usecase.DisableWhitelist(c, c.Param("id"))
+	if err != nil {
+		respondWhitelistError(c, "Failed to disable the whitelist", err)
+		return
+	}
+	response.Success(c, http.StatusOK, "Whitelist disabled", status)
+}
+
+// EnableWhitelist godoc
+// @Summary Enable the whitelist again
+// @Description Super Admin only, for a disabled whitelist. Enforces the whitelisted IPs on F5 at once; there is no new learning period. An empty whitelist is rejected, because every visitor would be blocked.
+// @Tags Whitelist IP
+// @Security ApiKeyAuth
+// @Produce json
+// @Param id path string true "Security profile ID"
+// @Success 200 {object} response.Response{data=response.WhitelistStatus}
+// @Failure 400 {object} response.Response
+// @Failure 403 {object} response.Response
+// @Failure 404 {object} response.Response
+// @Failure 409 {object} response.Response
+// @Failure 500 {object} response.Response
+// @Router /security-profile/{id}/whitelist/enable [post]
+func (h *Handler) EnableWhitelist(c *gin.Context) {
+	status, err := h.Usecase.EnableWhitelist(c, c.Param("id"))
+	if err != nil {
+		respondWhitelistError(c, "Failed to enable the whitelist", err)
+		return
+	}
+	response.Success(c, http.StatusOK, "Whitelist enforced", status)
 }

@@ -79,6 +79,8 @@ func SetupRouter() (*gin.Engine, error) {
 	rSecurityProfile.GET("/:id/whitelist", middleware.AuthorizeJWT(), securityprofileHandler.PageWhitelistIP)
 	rSecurityProfile.POST("/:id/whitelist", middleware.AuthorizeJWT(), securityprofileHandler.AddWhitelistIP)
 	rSecurityProfile.POST("/:id/whitelist/smart-resolve", middleware.AuthorizeJWT(), securityprofileHandler.SmartResolveWhitelistIP)
+	rSecurityProfile.POST("/:id/whitelist/disable", middleware.AuthorizeJWT(), securityprofileHandler.DisableWhitelist)
+	rSecurityProfile.POST("/:id/whitelist/enable", middleware.AuthorizeJWT(), securityprofileHandler.EnableWhitelist)
 	rSecurityProfile.POST("/:id/whitelist/:ipId/delete", middleware.AuthorizeJWT(), securityprofileHandler.DeleteWhitelistIP)
 
 	rF5 := r.Group("/f5")

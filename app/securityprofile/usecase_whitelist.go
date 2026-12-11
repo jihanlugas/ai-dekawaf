@@ -23,6 +23,8 @@ type WhitelistUsecase interface {
 	AddWhitelistIP(c *gin.Context, profileID string, req request.AddWhitelistIP) (model.WhitelistIP, error)
 	DeleteWhitelistIP(c *gin.Context, profileID, ipID string) error
 	SmartResolveWhitelistIP(c *gin.Context, profileID string, req request.SmartResolveWhitelistIP) (model.WhitelistIP, error)
+	DisableWhitelist(c *gin.Context, profileID string) (response.WhitelistStatus, error)
+	EnableWhitelist(c *gin.Context, profileID string) (response.WhitelistStatus, error)
 	RunWhitelistWorker(ctx context.Context)
 }
 

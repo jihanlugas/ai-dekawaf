@@ -13,3 +13,9 @@ type WhitelistIPPage struct {
 	LearningEndsAt    *time.Time           `json:"learningEndsAt"`
 	*Pagination
 }
+
+// WhitelistStatus is the whitelist state of a security profile after it was
+// disabled or enabled.
+type WhitelistStatus struct {
+	WhitelistState model.WhitelistState `json:"whitelistState"`
+}
