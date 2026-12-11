@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -148,4 +149,92 @@ func (u *usecase) disableWhitelist(ctx context.Context, profile *model.SecurityP
 		"learning_started_at": nil,
 		"learning_ends_at":    nil,
 	})
+}
+
+// StartWhitelistLearning starts a learning period for a profile whose whitelist
+// is off, such as a profile created before the Whitelist IP feature, or
+// disabled. The period starts at once and only requests from now on are
+// learned; IPs already whitelisted are kept.
+func (u *usecase) StartWhitelistLearning(c *gin.Context, profileID string) (response.WhitelistStatus, error) {
+	if !isSuperAdmin(c) {
+		return response.WhitelistStatus{}, constant.ErrSuperAdminOnly
+	}
+	profile, err := u.repo.GetByID(profileID)
+	if err != nil {
+		return response.WhitelistStatus{}, err
+	}
+	err = u.authorizeProject(c, profile.ProjectID, true)
+	if err != nil {
+		return response.WhitelistStatus{}, err
+	}
+	if config.LearningLogProfile() == "" {
+		return response.WhitelistStatus{}, constant.ErrWhitelistLearningOff
+	}
+	if profile.F5VirtualServerFullPath == "" {
+		return response.WhitelistStatus{}, constant.ErrSecurityProfileNoVS
+	}
+	if !learningStartable(profile.WhitelistState) {
+		return response.WhitelistStatus{}, constant.ErrWhitelistNotStartable
+	}
+	if profile.Status == model.SecurityProfileStatusPending {
+		return response.WhitelistStatus{}, constant.ErrSecurityProfilePending
+	}
+
+	err = u.withClaimedProfile(profile.ID, func(claimed *model.SecurityProfile) error {
+		profile = *claimed
+		if !learningStartable(claimed.WhitelistState) {
+			return constant.ErrWhitelistNotStartable
+		}
+		startErr := u.startWhitelistLearning(c, claimed, time.Now())
+		profile = *claimed
+		return startErr
+	})
+	message := fmt.Sprintf("Security Profile %s started its learning period", profile.Name)
+	if profile.LearningEndsAt != nil {
+		message += fmt.Sprintf("; the whitelist is enforced on %s", profile.LearningEndsAt.UTC().Format(time.RFC3339))
+	}
+	u.userWhitelistAudit(c, profile, constant.AuditMethodStartWhitelistLearning, err, message)
+	return response.WhitelistStatus{
+		WhitelistState:    profile.WhitelistState,
+		LearningStartedAt: profile.LearningStartedAt,
+		LearningEndsAt:    profile.LearningEndsAt,
+	}, err
+}
+
+// learningStartable reports whether a learning period may start from state.
+func learningStartable(state model.WhitelistState) bool {
+	return state == model.WhitelistStateNone || state == "" || state == model.WhitelistStateDisabled
+}
+
+// startWhitelistLearning attaches the learning log profile to the virtual
+// server and starts the learning period at now. Reading the F5 logs starts at
+// now too, so older requests are not learned. AFM objects a failed
+// EnableWhitelist left behind are removed first. The state changes last, so a
+// failed call can be repeated.
+func (u *usecase) startWhitelistLearning(c *gin.Context, profile *model.SecurityProfile, now time.Time) error {
+	if profile.F5FirewallPolicyFullPath != "" || profile.F5AddressListFullPath != "" {
+		err := u.disableWhitelist(c, profile)
+		if err != nil {
+			return err
+		}
+	}
+	err := u.attachF5LearningLogProfile(c, profile.F5VirtualServerFullPath, config.LearningLogProfile())
+	if err != nil {
+		return err
+	}
+
+	now = now.UTC()
+	endsAt := now.Add(config.LearningPeriod())
+	err = u.repo.UpdateWhitelistFields(profile.ID, map[string]interface{}{
+		"whitelist_state":     model.WhitelistStateLearning,
+		"learning_started_at": now,
+		"learning_ends_at":    endsAt,
+		"last_polled_at":      now,
+	})
+	if err != nil {
+		return err
+	}
+	profile.WhitelistState = model.WhitelistStateLearning
+	profile.LearningStartedAt, profile.LearningEndsAt, profile.LastPolledAt = &now, &endsAt, &now
+	return nil
 }

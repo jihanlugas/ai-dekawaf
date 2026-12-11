@@ -21,6 +21,9 @@ var (
 	ErrWhitelistDisabled       = errors.New("whitelist is already disabled")
 	ErrWhitelistNotDisabled    = errors.New("whitelist is not disabled")
 	ErrWhitelistEmpty          = errors.New("an empty whitelist cannot be enforced, because every visitor would be blocked")
+	ErrWhitelistNotStartable   = errors.New("a learning period can only start while the whitelist is off or disabled")
+	ErrWhitelistLearningOff    = errors.New("whitelist learning is not configured on this server")
+	ErrSecurityProfileNoVS     = errors.New("security profile has no virtual server on F5")
 )
 
 const (

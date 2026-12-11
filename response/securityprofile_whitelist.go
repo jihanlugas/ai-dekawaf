@@ -15,7 +15,10 @@ type WhitelistIPPage struct {
 }
 
 // WhitelistStatus is the whitelist state of a security profile after it was
-// disabled or enabled.
+// disabled, enabled or started learning. The learning times are set during the
+// learning period only.
 type WhitelistStatus struct {
-	WhitelistState model.WhitelistState `json:"whitelistState"`
+	WhitelistState    model.WhitelistState `json:"whitelistState"`
+	LearningStartedAt *time.Time           `json:"learningStartedAt,omitempty"`
+	LearningEndsAt    *time.Time           `json:"learningEndsAt,omitempty"`
 }

@@ -105,6 +105,10 @@ definitions:
     type: object
   response.WhitelistStatus:
     properties:
+      learningEndsAt:
+        type: string
+      learningStartedAt:
+        type: string
       whitelistState:
         $ref: '#/definitions/model.WhitelistState'
     type: object
@@ -810,6 +814,61 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Whitelist the IP of a blocked request
+      tags:
+      - Whitelist IP
+  /security-profile/{id}/whitelist/start-learning:
+    post:
+      description: Super Admin only, for a profile whose whitelist is off (such as
+        a profile created before the Whitelist IP feature) or disabled. Attaches the
+        learning log profile to the virtual server and starts the learning period
+        at once; only requests from now on are learned, and whitelisted IPs are kept.
+        When the period ends the whitelist is enforced. A failed call changes nothing
+        and can be repeated.
+      parameters:
+      - description: Security profile ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/response.WhitelistStatus'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: Start a whitelist learning period
       tags:
       - Whitelist IP
 schemes:
