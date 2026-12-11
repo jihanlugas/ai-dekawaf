@@ -156,10 +156,18 @@ type F5FirewallRuleSource struct {
 	AddressLists []string `json:"addressLists,omitempty"`
 }
 
+// F5FirewallRuleLast as F5FirewallRule.PlaceAfter adds a rule at the end of
+// the policy. F5 accepts it for one rule per request only.
+const F5FirewallRuleLast = "last"
+
 type F5FirewallRule struct {
-	Name       string                `json:"name"`
-	Action     string                `json:"action"`
-	IPProtocol string                `json:"ipProtocol,omitempty"`
+	Name       string `json:"name"`
+	Action     string `json:"action"`
+	IPProtocol string `json:"ipProtocol,omitempty"`
+	// PlaceAfter is required by F5 for every rule created with its policy
+	// (BIG-IP 17.1 rejects a rule without placeAfter or placeBefore): "last"
+	// for one rule, the name of an earlier rule for the others.
+	PlaceAfter string                `json:"placeAfter,omitempty"`
 	Source     *F5FirewallRuleSource `json:"source,omitempty"`
 }
 

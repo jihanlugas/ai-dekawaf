@@ -364,8 +364,8 @@ func TestEnforceWhitelist(t *testing.T) {
 		`ListASMEventRequests {"VirtualServerName":"/Common/shop-front-vs","Since":"2026-12-17T08:59:00Z","ExcludeBlocked":true,"Top":500,"Skip":0}`,
 		`CreateAddressList {"name":"AL-shop-front","partition":"Common","addresses":[{"name":"192.0.2.7"},{"name":"2001:db8::1"}]}`,
 		`CreateFirewallPolicy {"name":"FW-shop-front","partition":"Common","rules":[` +
-			`{"name":"allow_whitelist","action":"accept","source":{"addressLists":["/Common/AL-shop-front"]}},` +
-			`{"name":"default_deny","action":"drop"}]}`,
+			`{"name":"allow_whitelist","action":"accept","placeAfter":"last","source":{"addressLists":["/Common/AL-shop-front"]}},` +
+			`{"name":"default_deny","action":"drop","placeAfter":"allow_whitelist"}]}`,
 		`GetVS "/Common/shop-front-vs"`,
 		`PatchVSSecurity {"path":"/Common/shop-front-vs","req":{"securityLogProfiles":["/Common/local-bot-defense"],"fwEnforcedPolicy":"/Common/FW-shop-front"}}`,
 	}
