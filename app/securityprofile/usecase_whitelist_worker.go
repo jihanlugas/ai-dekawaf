@@ -352,11 +352,13 @@ func (u *usecase) ensureF5FirewallPolicy(ctx context.Context, profile *model.Sec
 			Partition: "Common",
 			Rules: []request.F5FirewallRule{
 				{
-					Name:   firewallRuleAllow,
-					Action: "accept",
-					Source: &request.F5FirewallRuleSource{AddressLists: []string{profile.F5AddressListFullPath}},
+					Name:       firewallRuleAllow,
+					Action:     "accept",
+					PlaceAfter: request.F5FirewallRuleLast,
+					Source:     &request.F5FirewallRuleSource{AddressLists: []string{profile.F5AddressListFullPath}},
 				},
-				{Name: firewallRuleDeny, Action: "drop"},
+				// F5 takes "last" for one rule per request only.
+				{Name: firewallRuleDeny, Action: "drop", PlaceAfter: firewallRuleAllow},
 			},
 		})
 	})
