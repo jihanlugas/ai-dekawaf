@@ -39,6 +39,17 @@ type SecurityProfile struct {
 	F5ChainPath             string                `gorm:"not null" json:"f5ChainPath"`
 	F5KeyPath               string                `gorm:"not null" json:"f5KeyPath"`
 
+	// Whitelist IP (SRS FR-DWAF-0009, FR-DWAF-0035).
+	WhitelistState WhitelistState `gorm:"not null;default:'none'" json:"whitelistState"`
+	// LearningStartedAt is when the first IP was recorded; the learning period
+	// lasts 7 days from then. Empty while no traffic has reached the profile.
+	LearningStartedAt *time.Time `json:"learningStartedAt"`
+	LearningEndsAt    *time.Time `json:"learningEndsAt"`
+	// LastPolledAt is the request time up to which F5 request logs were read.
+	LastPolledAt             *time.Time `json:"-"`
+	F5AddressListFullPath    string     `gorm:"not null;default:''" json:"f5AddressListFullPath"`
+	F5FirewallPolicyFullPath string     `gorm:"not null;default:''" json:"f5FirewallPolicyFullPath"`
+
 	CreatedAt time.Time      `gorm:"not null" json:"createdAt"`
 	UpdatedAt time.Time      `gorm:"not null" json:"updatedAt"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`

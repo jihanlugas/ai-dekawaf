@@ -2,6 +2,7 @@ package securityprofile
 
 import (
 	"ai-dekawaf/app/f5"
+	"ai-dekawaf/config"
 	"ai-dekawaf/constant"
 	"ai-dekawaf/helper"
 	"ai-dekawaf/model"
@@ -318,7 +319,36 @@ func (u *usecase) createF5SecurityProfile(
 			return created, err
 		}
 	}
+	created.WhitelistState = model.WhitelistStateNone
+	logProfile := config.LearningLogProfile()
+	if logProfile != "" {
+		err = u.attachF5LearningLogProfile(c, created.F5VirtualServerFullPath, logProfile)
+		if err != nil {
+			return created, err
+		}
+		created.WhitelistState = model.WhitelistStateLearning
+	}
 	return created, nil
+}
+
+// attachF5LearningLogProfile starts the Whitelist IP learning period by adding
+// the learning log profile to the virtual server, so F5 logs every request and
+// the whitelist worker can record the client IPs (WI V2.0 D.2). PATCH replaces
+// the whole list, so the profiles already attached (such as the bot defense log
+// profile) are read first and sent again.
+func (u *usecase) attachF5LearningLogProfile(c *gin.Context, virtualServerPath, logProfile string) error {
+	vs, err := helper.LogF5Request("GetVS", func() (response.F5VS, error) {
+		return u.f5Repo.GetVS(c, virtualServerPath)
+	})
+	if err != nil {
+		return err
+	}
+	_, err = helper.LogF5Request("AttachLearningLogProfile", func() (response.F5VS, error) {
+		return u.f5Repo.PatchVSSecurity(c, virtualServerPath, request.F5PatchVSSecurity{
+			SecurityLogProfiles: helper.WithF5LogProfile(vs.SecurityLogProfiles, logProfile),
+		})
+	})
+	return err
 }
 
 // certificateNames are the F5 object names of one profile's certificate files.
@@ -660,6 +690,13 @@ func (u *usecase) deleteF5NodeIfUnused(c *gin.Context, m *model.SecurityProfile)
 // The Virtual Server goes first because it holds the policy assignment.
 // After each resource is deleted, its F5 path is cleared in the database so a
 // failed delete can be retried from where it stopped.
+// whitelistPathColumns are the columns of the F5 paths deleteF5SecurityProfile
+// clears that Save does not write.
+var whitelistPathColumns = map[string]string{
+	"DeleteFirewallPolicy": "f5_firewall_policy_full_path",
+	"DeleteAddressList":    "f5_address_list_full_path",
+}
+
 func (u *usecase) deleteF5SecurityProfile(c *gin.Context, m *model.SecurityProfile) (err error) {
 	steps := []struct {
 		name  string
@@ -667,6 +704,10 @@ func (u *usecase) deleteF5SecurityProfile(c *gin.Context, m *model.SecurityProfi
 		del   func() error
 	}{
 		{"DeleteVS", &m.F5VirtualServerFullPath, func() error { return u.f5Repo.DeleteVS(c, m.F5VirtualServerFullPath) }},
+		// The firewall policy refers to the address list, so it goes first. Both
+		// are free to delete once the virtual server that enforced them is gone.
+		{"DeleteFirewallPolicy", &m.F5FirewallPolicyFullPath, func() error { return u.f5Repo.DeleteFirewallPolicy(c, m.F5FirewallPolicyFullPath) }},
+		{"DeleteAddressList", &m.F5AddressListFullPath, func() error { return u.f5Repo.DeleteAddressList(c, m.F5AddressListFullPath) }},
 		{"DeleteSecurityPolicy", &m.F5PolicyID, func() error { return u.f5Repo.DeleteSecurityPolicy(c, m.F5PolicyID) }},
 		{"DeleteSslSecurityProfile", &m.F5ClientSSLFullPath, func() error { return u.f5Repo.DeleteSslSecurityProfile(c, m.F5ClientSSLFullPath) }},
 		{"DeleteKey", &m.F5KeyPath, func() error { return u.f5Repo.DeleteKey(c, m.F5KeyPath) }},
@@ -686,6 +727,15 @@ func (u *usecase) deleteF5SecurityProfile(c *gin.Context, m *model.SecurityProfi
 		*step.field = ""
 		if step.name == "DeleteSecurityPolicy" {
 			m.F5PolicyFullPath = ""
+		}
+		column, ok := whitelistPathColumns[step.name]
+		if ok {
+			// Save leaves the whitelist columns out.
+			err = u.repo.UpdateWhitelistFields(m.ID, map[string]interface{}{column: ""})
+			if err != nil {
+				return err
+			}
+			continue
 		}
 		err = u.repo.Save(*m)
 		if err != nil {

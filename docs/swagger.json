@@ -575,9 +575,428 @@
                     }
                 }
             }
+        },
+        "/security-profile/{id}/whitelist": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Whitelisted IPs of a security profile, 10 per page by default, with the whitelist state: none (no learning period), learning (every IP may access the domain and is added to the whitelist; learningEndsAt is empty until the first IP is recorded, then 7 days later) or enforced (only whitelisted IPs may access the domain).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Whitelist IP"
+                ],
+                "summary": "Get whitelisted IPs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "example": 10,
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 45,
+                        "type": "string",
+                        "description": "Search matches the IP address. IPv6 addresses contain ':', which the\nspecialchar rule rejects, so xss_clean is used.",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "",
+                        "name": "sortField",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "",
+                        "name": "sortOrder",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/response.WhitelistIPPage"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Super Admin only. Adds an IPv4 or IPv6 address. An enforced whitelist is updated on F5 before the response.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Whitelist IP"
+                ],
+                "summary": "Add a whitelisted IP",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "IP address",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/request.AddWhitelistIP"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/model.WhitelistIP"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/security-profile/{id}/whitelist/smart-resolve": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Super Admin only. Looks up the request with the support ID from the F5 blocking page and whitelists its client IP.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Whitelist IP"
+                ],
+                "summary": "Whitelist the IP of a blocked request",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Support ID",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/request.SmartResolveWhitelistIP"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/model.WhitelistIP"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/security-profile/{id}/whitelist/{ipId}/delete": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Super Admin only. The last IP of an enforced whitelist cannot be deleted. A deleted IP is not added again by the learning period.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Whitelist IP"
+                ],
+                "summary": "Delete a whitelisted IP",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Security profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Whitelisted IP ID",
+                        "name": "ipId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
+        "model.WhitelistIP": {
+            "type": "object",
+            "properties": {
+                "addedBy": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ipAddress": {
+                    "type": "string"
+                },
+                "securityProfileId": {
+                    "type": "string"
+                },
+                "source": {
+                    "$ref": "#/definitions/model.WhitelistIPSource"
+                },
+                "supportId": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.WhitelistIPSource": {
+            "type": "string",
+            "enum": [
+                "learning",
+                "manual",
+                "smart_resolve"
+            ],
+            "x-enum-varnames": [
+                "WhitelistIPSourceLearning",
+                "WhitelistIPSourceManual",
+                "WhitelistIPSourceSmartResolve"
+            ]
+        },
+        "model.WhitelistState": {
+            "type": "string",
+            "enum": [
+                "none",
+                "learning",
+                "enforced"
+            ],
+            "x-enum-varnames": [
+                "WhitelistStateNone",
+                "WhitelistStateLearning",
+                "WhitelistStateEnforced"
+            ]
+        },
+        "request.AddWhitelistIP": {
+            "type": "object",
+            "required": [
+                "ipAddress"
+            ],
+            "properties": {
+                "ipAddress": {
+                    "type": "string"
+                }
+            }
+        },
+        "request.SmartResolveWhitelistIP": {
+            "type": "object",
+            "required": [
+                "supportId"
+            ],
+            "properties": {
+                "supportId": {
+                    "description": "SupportID is the support ID shown on the F5 blocking page. F5 uses it as\nthe ID of the logged request.",
+                    "type": "string",
+                    "maxLength": 30
+                }
+            }
+        },
         "request.UpdateSecurityProfile": {
             "type": "object",
             "required": [
@@ -609,6 +1028,38 @@
                 },
                 "status": {
                     "type": "boolean"
+                }
+            }
+        },
+        "response.WhitelistIPPage": {
+            "type": "object",
+            "properties": {
+                "dataPerPage": {
+                    "type": "integer"
+                },
+                "learningEndsAt": {
+                    "type": "string"
+                },
+                "learningStartedAt": {
+                    "type": "string"
+                },
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "totalData": {
+                    "type": "integer"
+                },
+                "totalPage": {
+                    "type": "integer"
+                },
+                "whitelistState": {
+                    "$ref": "#/definitions/model.WhitelistState"
                 }
             }
         }

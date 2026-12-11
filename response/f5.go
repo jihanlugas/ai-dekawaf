@@ -1857,3 +1857,32 @@ type ServerTecnology struct {
 	DisplayName string `json:"displayName"`
 	Link        string `json:"link"`
 }
+
+// F5ASMEventRequest is one request logged by ASM. Only the selected fields are
+// read: the full record also holds the raw request of the visitor.
+type F5ASMEventRequest struct {
+	ID                string `json:"id"`
+	ClientIP          string `json:"clientIp"`
+	VirtualServerName string `json:"virtualServerName"`
+	RequestDatetime   string `json:"requestDatetime"`
+}
+
+type F5ListASMEventRequests struct {
+	TotalItems int                 `json:"totalItems"`
+	Items      []F5ASMEventRequest `json:"items"`
+}
+
+type F5AddressList struct {
+	Name      string `json:"name"`
+	Partition string `json:"partition"`
+	FullPath  string `json:"fullPath"`
+	Addresses []struct {
+		Name string `json:"name"`
+	} `json:"addresses"`
+}
+
+type F5FirewallPolicy struct {
+	Name      string `json:"name"`
+	Partition string `json:"partition"`
+	FullPath  string `json:"fullPath"`
+}

@@ -113,3 +113,54 @@ type F5VSProfile struct {
 	Name    string `json:"name"`
 	Context string `json:"context"`
 }
+
+// F5PatchVSSecurity changes the security settings of a virtual server.
+// PATCH replaces the whole securityLogProfiles list, so it must hold every log
+// profile the virtual server keeps.
+type F5PatchVSSecurity struct {
+	SecurityLogProfiles []string `json:"securityLogProfiles"`
+	FwEnforcedPolicy    string   `json:"fwEnforcedPolicy,omitempty"`
+}
+
+// F5ASMEventQuery selects logged ASM requests of one virtual server.
+type F5ASMEventQuery struct {
+	VirtualServerName string
+	// Since, when set, keeps only requests logged after this time.
+	Since string
+	Top   int
+	Skip  int
+}
+
+type F5AddressListAddress struct {
+	Name string `json:"name"`
+}
+
+type F5CreateAddressList struct {
+	Name      string                 `json:"name"`
+	Partition string                 `json:"partition"`
+	Addresses []F5AddressListAddress `json:"addresses"`
+}
+
+// F5UpdateAddressList replaces every address of an address list.
+type F5UpdateAddressList struct {
+	Addresses []F5AddressListAddress `json:"addresses"`
+}
+
+type F5FirewallRuleSource struct {
+	AddressLists []string `json:"addressLists,omitempty"`
+}
+
+type F5FirewallRule struct {
+	Name       string                `json:"name"`
+	Action     string                `json:"action"`
+	IPProtocol string                `json:"ipProtocol,omitempty"`
+	Source     *F5FirewallRuleSource `json:"source,omitempty"`
+}
+
+// F5CreateFirewallPolicy creates an AFM policy with its rules in one request;
+// F5 evaluates the rules in list order.
+type F5CreateFirewallPolicy struct {
+	Name      string           `json:"name"`
+	Partition string           `json:"partition"`
+	Rules     []F5FirewallRule `json:"rules"`
+}

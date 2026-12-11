@@ -50,6 +50,9 @@ func SetupRouter() (*gin.Engine, error) {
 
 	websocket.InitHandler()
 
+	// Records learned IPs and enforces whitelists for as long as the service runs.
+	go securityprofileUsecase.RunWhitelistWorker(context.Background())
+
 	r := gin.Default()
 	if os.Getenv("ENV") != "local" {
 		gin.SetMode(gin.ReleaseMode)
@@ -73,6 +76,10 @@ func SetupRouter() (*gin.Engine, error) {
 	rSecurityProfile.POST("/:id/certificate", middleware.AuthorizeJWT(), securityprofileHandler.UpdateCertificate)
 	rSecurityProfile.POST("/:id/update", middleware.AuthorizeJWT(), securityprofileHandler.Update)
 	rSecurityProfile.POST("/:id/delete", middleware.AuthorizeJWT(), securityprofileHandler.Delete)
+	rSecurityProfile.GET("/:id/whitelist", middleware.AuthorizeJWT(), securityprofileHandler.PageWhitelistIP)
+	rSecurityProfile.POST("/:id/whitelist", middleware.AuthorizeJWT(), securityprofileHandler.AddWhitelistIP)
+	rSecurityProfile.POST("/:id/whitelist/smart-resolve", middleware.AuthorizeJWT(), securityprofileHandler.SmartResolveWhitelistIP)
+	rSecurityProfile.POST("/:id/whitelist/:ipId/delete", middleware.AuthorizeJWT(), securityprofileHandler.DeleteWhitelistIP)
 
 	rF5 := r.Group("/f5")
 	rF5.GET("/server-tecnology", middleware.AuthorizeJWT(), f5Handler.ListServerTecnology)
