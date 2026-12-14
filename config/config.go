@@ -22,16 +22,16 @@ const (
 
 // LearningPeriod is how long the Whitelist IP learning period lasts, counted
 // from the first logged request. SRS FR-DWAF-0035 sets 7 days;
-// WHITELIST_LEARNING_PERIOD (a Go duration such as "1h") shortens it for
+// F5_WHITELIST_LEARNING_PERIOD (a Go duration such as "1h") shortens it for
 // testing.
 func LearningPeriod() time.Duration {
-	return durationEnv("WHITELIST_LEARNING_PERIOD", defaultLearningPeriod)
+	return durationEnv("F5_WHITELIST_LEARNING_PERIOD", defaultLearningPeriod)
 }
 
 // WhitelistPollInterval is how often the whitelist worker reads new F5 request
-// logs (WHITELIST_POLL_INTERVAL, default 5m).
+// logs (F5_WHITELIST_POLL_INTERVAL, default 5m).
 func WhitelistPollInterval() time.Duration {
-	return durationEnv("WHITELIST_POLL_INTERVAL", defaultWhitelistPollEvery)
+	return durationEnv("F5_WHITELIST_POLL_INTERVAL", defaultWhitelistPollEvery)
 }
 
 func durationEnv(name string, fallback time.Duration) time.Duration {

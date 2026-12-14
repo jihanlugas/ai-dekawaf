@@ -44,7 +44,7 @@ func checkLearningStarted(t *testing.T, repo *whitelistRepo, status response.Whi
 
 func TestStartLearningOfOldProfile(t *testing.T) {
 	t.Setenv("F5_LEARNING_LOG_PROFILE", "/Common/Log all requests")
-	t.Setenv("WHITELIST_LEARNING_PERIOD", "")
+	t.Setenv("F5_WHITELIST_LEARNING_PERIOD", "")
 	repo := offProfile()
 	f5Repo := &whitelistF5{vs: response.F5VS{SecurityLogProfiles: []string{"/Common/local-bot-defense"}}}
 	u := newWhitelistUsecase(repo, f5Repo)
@@ -60,7 +60,7 @@ func TestStartLearningOfOldProfile(t *testing.T) {
 
 func TestStartLearningOfDisabledWhitelistKeepsIPs(t *testing.T) {
 	t.Setenv("F5_LEARNING_LOG_PROFILE", "/Common/Log all requests")
-	t.Setenv("WHITELIST_LEARNING_PERIOD", "")
+	t.Setenv("F5_WHITELIST_LEARNING_PERIOD", "")
 	repo := disabledProfile("192.0.2.7", "192.0.2.8")
 	f5Repo := &whitelistF5{vs: response.F5VS{SecurityLogProfiles: []string{"/Common/local-bot-defense"}}}
 	u := newWhitelistUsecase(repo, f5Repo)
@@ -78,7 +78,7 @@ func TestStartLearningOfDisabledWhitelistKeepsIPs(t *testing.T) {
 
 func TestStartLearningRemovesAFMObjectsLeftByFailedEnable(t *testing.T) {
 	t.Setenv("F5_LEARNING_LOG_PROFILE", "/Common/Log all requests")
-	t.Setenv("WHITELIST_LEARNING_PERIOD", "")
+	t.Setenv("F5_WHITELIST_LEARNING_PERIOD", "")
 	repo := disabledProfile("192.0.2.7")
 	repo.profile.F5AddressListFullPath = "/Common/AL-shop-front"
 	repo.profile.F5FirewallPolicyFullPath = "/Common/FW-shop-front"
@@ -170,7 +170,7 @@ func TestStartLearningF5FailureChangesNothing(t *testing.T) {
 // period keeps its end.
 func TestWorkerLearnsFromStartOfLearning(t *testing.T) {
 	t.Setenv("F5_LEARNING_LOG_PROFILE", "/Common/Log all requests")
-	t.Setenv("WHITELIST_LEARNING_PERIOD", "")
+	t.Setenv("F5_WHITELIST_LEARNING_PERIOD", "")
 	repo := offProfile()
 	f5Repo := &whitelistF5{}
 	u := newWhitelistUsecase(repo, f5Repo)
