@@ -237,7 +237,7 @@ func newWhitelistUsecase(repo *whitelistRepo, f5Repo *whitelistF5) *usecase {
 }
 
 func TestLearningPeriodStartsWithFirstIP(t *testing.T) {
-	t.Setenv("WHITELIST_LEARNING_PERIOD", "")
+	t.Setenv("F5_WHITELIST_LEARNING_PERIOD", "")
 	repo := newWhitelistRepo(learningProfile())
 	f5Repo := &whitelistF5{}
 	u := newWhitelistUsecase(repo, f5Repo)

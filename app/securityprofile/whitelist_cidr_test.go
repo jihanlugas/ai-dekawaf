@@ -86,7 +86,7 @@ func TestAddTooWideRangeRejected(t *testing.T) {
 }
 
 func TestLearningSkipsIPsCoveredByRange(t *testing.T) {
-	t.Setenv("WHITELIST_LEARNING_PERIOD", "")
+	t.Setenv("F5_WHITELIST_LEARNING_PERIOD", "")
 	repo := newWhitelistRepo(learningProfile(), "192.0.2.0/24", "2001:db8::/48")
 	f5Repo := &whitelistF5{}
 	u := newWhitelistUsecase(repo, f5Repo)
@@ -108,7 +108,7 @@ func TestLearningSkipsIPsCoveredByRange(t *testing.T) {
 // starts with the first request even when no new IP is learned from it, such
 // as when a range a Super Admin added covers every visitor.
 func TestLearningStartsWhenOnlyWhitelistedIPsVisit(t *testing.T) {
-	t.Setenv("WHITELIST_LEARNING_PERIOD", "")
+	t.Setenv("F5_WHITELIST_LEARNING_PERIOD", "")
 	repo := newWhitelistRepo(learningProfile(), "192.0.2.0/24")
 	f5Repo := &whitelistF5{events: []response.F5ASMEventRequest{event("192.0.2.9", "2026-12-10T07:58:00Z")}}
 	u := newWhitelistUsecase(repo, f5Repo)
